@@ -308,3 +308,168 @@ class AutoAnalyticsState(TypedDict, total=False):
 
 # Alias PipelineState to AutoAnalyticsState for complete backwards compatibility
 PipelineState = AutoAnalyticsState
+
+
+# ── Interactive Experimentation Platform Schemas ──────────────────
+
+StageStatus = Literal[
+    "pending",
+    "in_progress",
+    "completed",
+    "needs_attention",
+    "failed",
+]
+
+PlatformTaskType = Literal[
+    "unassigned",
+    "descriptive",
+    "classification",
+    "regression",
+    "clustering",
+    "forecasting",
+]
+
+
+class StageOption(TypedDict, total=False):
+    """Selectable analytical option exposed inside a workflow stage."""
+    id: str
+    name: str
+    description: str
+    pros: list[str]
+    cons: list[str]
+    compute_cost: str
+    interpretability: str
+    requirements: str
+    recommended_params: dict[str, Any]
+
+
+class WorkflowStage(TypedDict, total=False):
+    """A single adaptive workflow stage in the left-panel DAG."""
+    stage_id: str
+    title: str
+    order: int
+    status: StageStatus
+    depends_on: list[str]
+    stale: bool
+    stale_reason: str
+    duration_ms: float
+    summary: str
+    required_for_task: list[str]
+    hitl_required: bool
+    hitl_approved: bool
+
+
+class StageOutput(TypedDict, total=False):
+    """Structured 10-section stage workspace payload (Sections A–J)."""
+    stage_id: str
+    title: str
+    status: StageStatus
+    stale: bool
+    stale_reason: str
+    duration_ms: float
+    updated_at: str
+    # A–F: Pre-execution & transparent decision design
+    what: str
+    why: str
+    options: list[StageOption]
+    recommended: dict[str, Any]
+    config_schema: dict[str, Any]
+    current_config: dict[str, Any]
+    expected_output: str
+    # G–J: Execution & grounded post-execution results
+    actual_results: dict[str, Any]
+    comparison: dict[str, Any]
+    interpretation: str
+
+
+class DatasetVersion(TypedDict, total=False):
+    """Versioned immutable dataset snapshot with lineage."""
+    id: str
+    workspace_id: str
+    parent_version_id: str | None
+    version_tag: str
+    file_path: str
+    original_filename: str
+    row_count: int
+    col_count: int
+    config: dict[str, Any]
+    profile: dict[str, Any]
+    created_at: str
+
+
+class ExperimentRecord(TypedDict, total=False):
+    """Logged ML/analytical experiment run."""
+    id: str
+    workspace_id: str
+    dataset_version_id: str
+    task_type: str
+    target_column: str
+    algorithm: str
+    preprocessing_config: dict[str, Any]
+    feature_config: dict[str, Any]
+    hyperparameters: dict[str, Any]
+    random_seed: int
+    cv_folds: int
+    train_metrics: dict[str, Any]
+    val_metrics: dict[str, Any]
+    cv_metrics: dict[str, Any]
+    artifact_path: str
+    duration_ms: float
+    status: str
+    error_message: str
+    created_at: str
+
+
+class HITLCheckpoint(TypedDict, total=False):
+    """Human-in-the-loop approval checkpoint."""
+    checkpoint_id: str
+    stage_id: str
+    title: str
+    prompt: str
+    proposed_decision: dict[str, Any]
+    options: list[dict[str, Any]]
+    status: Literal["pending", "approved", "modified", "rejected"]
+    user_notes: str
+    resolved_at: str
+
+
+class JobRecord(TypedDict, total=False):
+    """Async background execution job state."""
+    id: str
+    workspace_id: str
+    job_type: str
+    status: Literal["queued", "running", "completed", "failed"]
+    progress: float
+    result: dict[str, Any]
+    error: str
+    created_at: str
+    updated_at: str
+
+
+class WorkspaceSummary(TypedDict, total=False):
+    """Persisted workspace metadata."""
+    id: str
+    name: str
+    privacy_mode: PrivacyMode
+    active_dataset_id: str | None
+    active_version_id: str | None
+    task_type: PlatformTaskType
+    target_column: str | None
+    objective: str
+    workflow: list[WorkflowStage]
+    pending_hitl: HITLCheckpoint | None
+    created_at: str
+    updated_at: str
+
+
+class BenchmarkRun(TypedDict, total=False):
+    """Persisted InfiAgent-DABench evaluation run."""
+    id: str
+    run_name: str
+    baseline_name: str
+    model_name: str
+    privacy_mode: PrivacyMode
+    total_questions: int
+    metrics: dict[str, Any]
+    results: list[dict[str, Any]]
+    created_at: str
