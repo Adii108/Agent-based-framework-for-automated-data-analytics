@@ -79,6 +79,8 @@
           <div class="workspace-head-actions">
             <span class="pill mono hidden" id="stageDurationPill">0 ms</span>
             <span class="pill pill-warn hidden" id="stageStalePill">STALE</span>
+            <button id="prevStageBtn" class="btn btn-sm" title="Previous Stage">&larr; Prev</button>
+            <button id="nextStageBtn" class="btn btn-sm" title="Next Stage">Next &rarr;</button>
             <button id="stageRefreshBtn" class="btn btn-sm">Inspect</button>
             <button id="stageCompareBtn" class="btn btn-sm hidden">Compare Alternatives</button>
             <button id="stageRunBtn" class="btn btn-primary btn-sm">Run Stage</button>
@@ -86,15 +88,19 @@
         </div>
 
         <div id="stageStaleBanner" class="stale-banner hidden"></div>
+        <div id="inlineHitlBox" class="inline-hitl-box hidden"></div>
 
-        <!-- Upload dropbar shown cleanly when stage is dataset_upload -->
+        <!-- Upload dropzone shown cleanly when stage is dataset_upload -->
         <div id="uploadPanel" class="card hidden">
-          <div class="card-label">Dataset Ingestion (Immutable v1_raw)</div>
-          <div class="upload-row">
-            <input type="file" id="datasetFileInput" accept=".csv,.xlsx,.xls,.json" class="file-input" />
-            <button id="uploadFileBtn" class="btn btn-primary">Upload Dataset</button>
-            <span class="muted">or</span>
-            <button id="loadSampleBtn" class="btn">Load sample_ecommerce.csv</button>
+          <div class="sec-tag">DATASET INGESTION · IMMUTABLE RAW SNAPSHOT</div>
+          <div id="uploadDropzone" class="upload-dropzone">
+            <div class="upload-drop-title">Drop any CSV, Excel (.xlsx/.xls), or JSON dataset here</div>
+            <div class="muted" id="selectedFileLabel">Domain-agnostic ingestion — healthcare, finance, scientific, HR, survey, or tabular data.</div>
+            <div class="upload-row" style="justify-content:center;margin-top:10px;">
+              <input type="file" id="datasetFileInput" accept=".csv,.xlsx,.xls,.json" class="file-input" />
+              <button id="uploadFileBtn" class="btn btn-primary">Upload &amp; Profile Dataset</button>
+            </div>
+            <div id="uploadStatusMsg" class="muted mono hidden" style="margin-top:8px;"></div>
           </div>
         </div>
 

@@ -15,10 +15,8 @@ STAGE_BLUEPRINTS: dict[str, dict[str, Any]] = {
         "hitl_required": False,
         "what": "Ingest a tabular dataset (CSV, Excel, JSON) and store an immutable raw snapshot (v1_raw).",
         "why": "Every downstream analytical operation, experiment, and comparison must trace back to an untouched source dataset version.",
-        "expected_output": "Dataset file validation, row/column counts, initial version ID (v1_raw), and schema signature.",
-        "config_schema": {
-            "sample_dataset": {"type": "string", "enum": ["sample_ecommerce.csv"], "default": ""},
-        },
+        "expected_output": "Dataset file validation, row/column counts, immutable raw version ID, column inventory, and schema signature.",
+        "config_schema": {},
         "options": [
             {
                 "id": "upload_csv_excel_json",
@@ -38,7 +36,7 @@ STAGE_BLUEPRINTS: dict[str, dict[str, Any]] = {
         "depends_on": ["dataset_upload"],
         "hitl_required": False,
         "what": "Inspect schema metadata, temporal coverage, ID columns, cardinality, and privacy-sanitized context to identify the dataset domain and analytical possibilities.",
-        "why": "Understanding what entities and signals exist prevents applying wrong domain assumptions (such as forcing churn or forecasting onto unrelated datasets).",
+        "why": "Understanding what entities and signals exist prevents applying wrong domain assumptions onto unrelated datasets.",
         "expected_output": "Structured Dataset Understanding Report: domain assessment, entity granularity, candidate analytical tasks, potential target variables, and data risks.",
         "config_schema": {
             "privacy_mode": {"type": "string", "enum": ["STRICT", "STANDARD", "FULL"], "default": "STRICT"},

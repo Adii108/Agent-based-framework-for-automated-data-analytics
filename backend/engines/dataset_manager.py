@@ -47,6 +47,29 @@ def load_active_dataframe(
     return load_version_dataframe(ver), ver
 
 
+def resolve_raw_root_version(
+    store: PlatformStore, workspace_id: str
+) -> dict[str, Any]:
+    """Walk parent_version_id from the active version to its immutable raw upload root."""
+    versions = store.list_dataset_versions(workspace_id)
+    if not versions:
+        raise ValueError("No dataset versions found in this workspace.")
+    by_id = {v["id"]: v for v in versions}
+    curr = store.get_active_dataset_version(workspace_id) or versions[-1]
+    seen: set[str] = set()
+    while curr and curr["id"] not in seen:
+        seen.add(curr["id"])
+        if curr.get("config", {}).get("immutable_raw"):
+            return curr
+        pid = curr.get("parent_version_id")
+        if pid and pid in by_id:
+            curr = by_id[pid]
+        else:
+            break
+    raw_candidates = [v for v in versions if v.get("config", {}).get("immutable_raw") or str(v.get("version_tag", "")).endswith("_raw")]
+    return raw_candidates[-1] if raw_candidates else curr
+
+
 def compute_quality_diagnostics(
     df: pd.DataFrame,
     profile: dict[str, Any] | None = None,
@@ -173,13 +196,16 @@ def ingest_uploaded_dataset(
     else:
         raise ValueError("Either file_bytes or source_path must be provided.")
 
+    existing = store.list_dataset_versions(workspace_id)
+    raw_tag = "v1_raw" if not existing else f"v{len(existing) + 1}_raw"
+
     df = load_dataset(dest_path)
     prof = profile_dataframe(df, dataset_name=safe_name, dataset_path=dest_path)
     diagnostics = compute_quality_diagnostics(df, prof)
 
     version = store.save_dataset_version(
         workspace_id=workspace_id,
-        version_tag="v1_raw",
+        version_tag=raw_tag,
         file_path=dest_path,
         original_filename=safe_name,
         row_count=len(df),
@@ -188,6 +214,7 @@ def ingest_uploaded_dataset(
         profile=prof,
         activate=True,
     )
+    store.update_workspace(workspace_id, active_dataset_id=version["id"], active_version_id=version["id"])
     duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
     return {
         "version": version,
@@ -233,26 +260,44 @@ def save_derived_dataset_version(
     )
 
 
+def _build_local_preview(df: pd.DataFrame, prof: dict[str, Any], max_rows: int = 8) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    preview_df = df.head(max_rows).copy()
+    for col in preview_df.columns:
+        preview_df[col] = preview_df[col].apply(
+            lambda v: None if pd.isna(v) else (round(float(v), 4) if isinstance(v, (float, np.floating)) else (int(v) if isinstance(v, (int, np.integer)) else str(v)))
+        )
+    preview_rows = preview_df.to_dict(orient="records")
+    cols_meta = prof.get("columns", {})
+    col_overview = []
+    for col in df.columns:
+        cm = cols_meta.get(str(col), {})
+        col_overview.append(
+            {
+                "name": str(col),
+                "semantic_type": cm.get("semantic_type", "unknown"),
+                "dtype": cm.get("dtype", str(df[col].dtype)),
+                "null_count": cm.get("null_count", int(df[col].isnull().sum())),
+                "null_percentage": cm.get("null_percentage", 0.0),
+                "unique_count": cm.get("unique_count", int(df[col].nunique(dropna=True))),
+            }
+        )
+    return preview_rows, col_overview
+
+
 def run_dataset_upload_stage(
     workspace_id: str, config: dict[str, Any], store: PlatformStore
 ) -> dict[str, Any]:
-    """Stage runner for dataset_upload (can load sample dataset or verify already uploaded raw file)."""
-    sample = (config or {}).get("sample_dataset", "").strip()
-    if sample:
-        sample_path = os.path.join("data", os.path.basename(sample))
-        if not os.path.exists(sample_path):
-            raise FileNotFoundError(f"Sample dataset '{sample}' not found in data/.")
-        ingested = ingest_uploaded_dataset(
-            store, workspace_id, filename=os.path.basename(sample), source_path=sample_path
-        )
-        ver = ingested["version"]
-        prof = ingested["profile"]
-    else:
-        ver = store.get_active_dataset_version(workspace_id)
-        if not ver:
-            raise ValueError("No dataset uploaded yet. Upload a CSV/XLSX/JSON file or select a sample dataset.")
-        df = load_version_dataframe(ver)
-        prof = ver.get("profile") or profile_dataframe(df, dataset_name=ver["original_filename"], dataset_path=ver["file_path"])
+    """Stage runner for dataset_upload verifying the active uploaded raw dataset."""
+    ver = store.get_active_dataset_version(workspace_id)
+    if not ver:
+        raise ValueError("No dataset uploaded yet. Upload a CSV, Excel, or JSON file.")
+    df = load_version_dataframe(ver)
+    prof = profile_dataframe(
+        df,
+        dataset_name=ver.get("original_filename", ver["version_tag"]),
+        dataset_path=ver["file_path"],
+    )
+    preview_rows, col_overview = _build_local_preview(df, prof)
 
     return {
         "status": "completed",
@@ -262,17 +307,19 @@ def run_dataset_upload_stage(
                 "version_id": ver["id"],
                 "version_tag": ver["version_tag"],
                 "filename": ver["original_filename"],
-                "row_count": ver["row_count"],
-                "col_count": ver["col_count"],
+                "row_count": len(df),
+                "col_count": len(df.columns),
                 "numeric_columns": prof.get("numeric_columns", []),
                 "categorical_columns": prof.get("categorical_columns", []),
                 "datetime_columns": prof.get("datetime_columns", []),
                 "id_columns": prof.get("id_columns", []),
+                "column_overview": col_overview,
+                "preview_rows": preview_rows,
             }
         },
         "interpretation": (
             f"Loaded `{ver['original_filename']}` as immutable version `{ver['version_tag']}` "
-            f"with {ver['row_count']} rows and {ver['col_count']} columns."
+            f"with {len(df)} rows and {len(df.columns)} columns."
         ),
     }
 

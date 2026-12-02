@@ -63,7 +63,9 @@ def test_api_health_privacy_upload_and_chat():
     assert r_priv_strict.status_code == 200
     assert r_priv_strict.json()["privacy_mode"] == "STRICT"
 
-    # Upload sample_ecommerce.csv
+    # Upload CSV if sample fixture exists
+    if not os.path.exists(DATA_PATH):
+        pytest.skip("Optional legacy sample fixture removed")
     with open(DATA_PATH, "rb") as f:
         r_up = client.post(
             f"/upload?conversation_id={sid}",

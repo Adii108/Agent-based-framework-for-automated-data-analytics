@@ -35,6 +35,7 @@ from backend.state import PrivacyMode
 from backend.storage.database import PlatformStore, get_store
 from backend.tools.privacy import PRIVACY_POLICY_DEFINITIONS
 from backend.workflow.orchestrator import WorkflowOrchestrator
+from backend.workflow.stages import build_initial_workflow
 
 
 # ── Request Models ────────────────────────────────────────────────
@@ -199,32 +200,37 @@ def set_workspace_privacy(wid: str, req: WorkspacePrivacyRequest):
 @platform_router.post("/workspaces/{wid}/datasets/upload")
 async def upload_workspace_dataset(
     wid: str,
-    file: UploadFile | None = File(default=None),
-    sample_dataset: str | None = Form(default=None),
-    sample_query: str | None = Query(default=None, alias="sample"),
+    file: UploadFile = File(...),
 ):
     store, orch = _deps()
     ws = store.get_workspace(wid)
     if not ws:
         raise HTTPException(status_code=404, detail="Workspace not found.")
 
-    chosen_sample = (sample_dataset or sample_query or "").strip()
-    if file is not None and file.filename:
-        raw_bytes = await file.read()
-        ing = ingest_uploaded_dataset(
-            store, wid, filename=file.filename, file_bytes=raw_bytes
-        )
-    elif chosen_sample:
-        sample_path = os.path.join("data", os.path.basename(chosen_sample))
-        if not os.path.exists(sample_path):
-            raise HTTPException(status_code=404, detail=f"Sample dataset '{chosen_sample}' not found.")
-        ing = ingest_uploaded_dataset(
-            store, wid, filename=os.path.basename(chosen_sample), source_path=sample_path
-        )
-    else:
-        raise HTTPException(status_code=400, detail="Provide an uploaded file or sample dataset.")
+    if not file or not file.filename:
+        raise HTTPException(status_code=400, detail="Provide a valid CSV, Excel, or JSON file.")
 
-    # Auto-record dataset_upload stage as completed cleanly
+    had_prior_version = bool(ws.get("active_version_id"))
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+
+    ing = ingest_uploaded_dataset(
+        store, wid, filename=file.filename, file_bytes=raw_bytes
+    )
+
+    if had_prior_version:
+        store.clear_stage_executions(wid)
+        store.update_workspace(
+            wid,
+            task_type="unassigned",
+            target_column=None,
+            objective="",
+            pending_hitl=None,
+            workflow=build_initial_workflow("unassigned"),
+        )
+
+    # Record dataset_upload stage as completed cleanly
     orch.run_stage(wid, "dataset_upload", {})
     return {
         "ok": True,

@@ -13,6 +13,8 @@ from sklearn.preprocessing import MinMaxScaler, OrdinalEncoder, RobustScaler, St
 from backend.engines.dataset_manager import (
     compute_quality_diagnostics,
     load_active_dataframe,
+    load_version_dataframe,
+    resolve_raw_root_version,
     save_derived_dataset_version,
 )
 from backend.storage.database import PlatformStore
@@ -186,17 +188,9 @@ def run_preprocessing_stage(
         raise ValueError("Workspace not found.")
     df, active_ver = load_active_dataframe(store, workspace_id)
 
-    # Always branch preprocessing from v1_raw when re-running preprocessing so strategies remain independent!
-    versions = store.list_dataset_versions(workspace_id)
-    raw_ver = next((v for v in versions if v.get("version_tag") == "v1_raw"), active_ver)
-    df_source, _ = (
-        (df, active_ver)
-        if raw_ver["id"] == active_ver["id"]
-        else (load_active_dataframe(store, workspace_id)[0], active_ver)
-    )
-    if raw_ver["id"] != active_ver["id"]:
-        from backend.engines.dataset_manager import load_version_dataframe
-        df_source = load_version_dataframe(raw_ver)
+    # Always branch preprocessing from the active dataset's immutable raw root so strategies remain independent!
+    raw_ver = resolve_raw_root_version(store, workspace_id)
+    df_source = load_version_dataframe(raw_ver)
 
     target_col = ws.get("target_column")
     df_clean, report = apply_preprocessing(df_source, config or {}, target_column=target_col)
@@ -237,13 +231,8 @@ def compare_preprocessing_stage(
     ws = store.get_workspace(workspace_id)
     if not ws:
         raise ValueError("Workspace not found.")
-    versions = store.list_dataset_versions(workspace_id)
-    raw_ver = next((v for v in versions if v.get("version_tag") == "v1_raw"), None)
-    if raw_ver:
-        from backend.engines.dataset_manager import load_version_dataframe
-        df_source = load_version_dataframe(raw_ver)
-    else:
-        df_source, _ = load_active_dataframe(store, workspace_id)
+    raw_ver = resolve_raw_root_version(store, workspace_id)
+    df_source = load_version_dataframe(raw_ver)
 
     target_col = ws.get("target_column")
     candidate_configs = configs or [

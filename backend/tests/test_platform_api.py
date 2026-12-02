@@ -21,7 +21,7 @@ def test_platform_end_to_end_api_lifecycle(monkeypatch):
         client = TestClient(app)
 
         # 1. Create workspace + privacy policy toggle
-        r_ws = client.post("/api/workspaces", json={"name": "E-Commerce Lab", "privacy_mode": "STRICT"})
+        r_ws = client.post("/api/workspaces", json={"name": "Biomarker Lab", "privacy_mode": "STRICT"})
         assert r_ws.status_code == 200
         wid = r_ws.json()["id"]
 
@@ -29,11 +29,29 @@ def test_platform_end_to_end_api_lifecycle(monkeypatch):
         assert r_priv.status_code == 200
         assert r_priv.json()["workspace"]["privacy_mode"] == "STANDARD"
 
-        # 2. Upload dataset (sample_ecommerce.csv)
-        with open("data/sample_ecommerce.csv", "rb") as f:
+        # 2. Upload generic non-sales dataset A (telemetry/sensor CSV)
+        import numpy as np
+        import pandas as pd
+
+        rng = np.random.default_rng(42)
+        n = 50
+        df_a = pd.DataFrame(
+            {
+                "recorded_at": pd.date_range("2025-01-01", periods=n, freq="D").astype(str),
+                "sensor_zone": rng.choice(["North", "South", "East"], n),
+                "voltage": rng.normal(220, 5, n),
+                "temperature": rng.uniform(20, 45, n),
+                "power_output": np.zeros(n),
+            }
+        )
+        df_a["power_output"] = 1.4 * df_a["voltage"] - 0.9 * df_a["temperature"] + rng.normal(0, 2, n)
+        csv_a = os.path.join(tmpdir, "sensors.csv")
+        df_a.to_csv(csv_a, index=False)
+
+        with open(csv_a, "rb") as f:
             r_up = client.post(
                 f"/api/workspaces/{wid}/datasets/upload",
-                files={"file": ("sample_ecommerce.csv", f, "text/csv")},
+                files={"file": ("sensors.csv", f, "text/csv")},
             )
         assert r_up.status_code == 200, r_up.text
         v1_id = r_up.json()["version"]["id"]
@@ -50,10 +68,10 @@ def test_platform_end_to_end_api_lifecycle(monkeypatch):
         )
         assert r_id.status_code == 200
 
-        # 4. Problem Formulation -> HITL pending -> Approve as regression targeting revenue
+        # 4. Problem Formulation -> HITL pending -> Approve as regression targeting power_output
         r_pf = client.post(
             f"/api/workspaces/{wid}/stages/problem_formulation/run",
-            json={"config": {"task_type": "regression", "target_column": "revenue", "confirm_checkpoint": False}},
+            json={"config": {"task_type": "regression", "target_column": "power_output", "confirm_checkpoint": False}},
         )
         assert r_pf.status_code == 200
         assert r_pf.json()["workspace"]["pending_hitl"] is not None
@@ -63,7 +81,7 @@ def test_platform_end_to_end_api_lifecycle(monkeypatch):
             json={
                 "stage_id": "problem_formulation",
                 "approved": True,
-                "decision": {"task_type": "regression", "target_column": "revenue", "objective": "Predict order revenue"},
+                "decision": {"task_type": "regression", "target_column": "power_output", "objective": "Predict sensor power output"},
             },
         )
         assert r_hitl.status_code == 200
@@ -140,3 +158,39 @@ def test_platform_end_to_end_api_lifecycle(monkeypatch):
         wf = r_act.json()["workspace"]["workflow"]
         eda_meta = next(s for s in wf if s["stage_id"] == "eda")
         assert eda_meta["stale"] is True
+
+        # 11. Upload Dataset B (clinical binary classification) into SAME workspace and confirm Dataset B flows cleanly end-to-end!
+        df_b = pd.DataFrame(
+            {
+                "marker_1": rng.normal(0, 1, 45),
+                "marker_2": rng.uniform(0, 10, 45),
+                "diagnosis": rng.choice(["malignant", "benign"], 45),
+            }
+        )
+        csv_b = os.path.join(tmpdir, "clinical_b.csv")
+        df_b.to_csv(csv_b, index=False)
+        with open(csv_b, "rb") as f:
+            r_up2 = client.post(
+                f"/api/workspaces/{wid}/datasets/upload",
+                files={"file": ("clinical_b.csv", f, "text/csv")},
+            )
+        assert r_up2.status_code == 200
+        # Workflow & target reset for Dataset B
+        assert r_up2.json()["workspace"]["task_type"] == "unassigned"
+        assert r_up2.json()["workspace"]["target_column"] is None
+
+        # Formulate Dataset B as classification targeting diagnosis, preprocess (must branch from clinical_b, NOT sensors.csv!) & train
+        r_pf2 = client.post(
+            f"/api/workspaces/{wid}/stages/problem_formulation/run",
+            json={"config": {"task_type": "classification", "target_column": "diagnosis", "confirm_checkpoint": True}},
+        )
+        assert r_pf2.status_code == 200
+        r_prep2 = client.post(
+            f"/api/workspaces/{wid}/stages/preprocessing/run",
+            json={"config": {"missing_strategy": "median"}},
+        )
+        assert r_prep2.status_code == 200
+        assert r_prep2.json()["stage"]["actual_results"]["after_shape"]["cols"] == 3
+        r_eda2 = client.post(f"/api/workspaces/{wid}/stages/eda/run", json={"config": {}})
+        assert r_eda2.status_code == 200
+        assert r_eda2.json()["stage"]["actual_results"]["primary_column"] in ("marker_1", "marker_2")

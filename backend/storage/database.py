@@ -449,6 +449,13 @@ class PlatformStore:
             ).fetchall()
             return [self._row_to_stage(r) for r in rows]
 
+    def clear_stage_executions(self, workspace_id: str) -> None:
+        with self._connect() as conn:
+            conn.execute(
+                "DELETE FROM stage_executions WHERE workspace_id = ?",
+                (workspace_id,),
+            )
+
     def mark_stages_stale(
         self,
         workspace_id: str,

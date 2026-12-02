@@ -25,18 +25,42 @@ def test_dataset_manager_and_understanding_on_sample_datasets(monkeypatch):
     with tempfile.TemporaryDirectory() as tmpdir:
         monkeypatch.setattr("backend.engines.dataset_manager.DATASETS_ROOT", os.path.join(tmpdir, "datasets"))
         store = PlatformStore(os.path.join(tmpdir, "test.db"))
-        ws = store.create_workspace(name="Understanding Test", privacy_mode="STRICT")
+        ws = store.create_workspace(name="Clinical Lab Test", privacy_mode="STRICT")
 
-        # 1. Ingest sample_ecommerce.csv without mutating source
+        # 1. Ingest a generic clinical dataset without mutating source
+        df_clinical = pd.DataFrame(
+            {
+                "patient_id": [f"PT_{i:03d}" for i in range(60)],
+                "visit_date": pd.date_range("2025-01-01", periods=60, freq="D").astype(str),
+                "age": [25 + (i % 45) for i in range(60)],
+                "biomarker_a": [1.2 + (i % 9) * 0.45 for i in range(60)],
+                "ward": ["Cardiology" if i % 2 == 0 else "Oncology" for i in range(60)],
+                "outcome": [1 if (i % 3 == 0) else 0 for i in range(60)],
+            }
+        )
+        clin_csv = os.path.join(tmpdir, "clinical.csv")
+        df_clinical.to_csv(clin_csv, index=False)
+
         ing = ingest_uploaded_dataset(
-            store, ws["id"], filename="sample_ecommerce.csv", source_path="data/sample_ecommerce.csv"
+            store, ws["id"], filename="clinical.csv", source_path=clin_csv
         )
         assert ing["version"]["version_tag"] == "v1_raw"
-        assert ing["version"]["row_count"] > 100
+        assert ing["version"]["row_count"] == 60
         assert os.path.exists(ing["version"]["file_path"])
 
         df, ver = load_active_dataframe(store, ws["id"])
-        assert len(df) == ing["version"]["row_count"]
+        assert len(df) == 60
+
+        # 1b. Also verify sklearn-style metadata-header CSV (like breast_cancer.csv) does not collapse into MultiIndex
+        bc_csv = os.path.join(tmpdir, "breast_cancer.csv")
+        with open(bc_csv, "w", encoding="utf-8") as f:
+            f.write("5,4,malignant,benign\n")
+            for r in range(5):
+                f.write(f"17.9,10.3,122.8,0.118,{r % 2}\n")
+        ws_bc = store.create_workspace(name="Breast Cancer Parse Test")
+        ing_bc = ingest_uploaded_dataset(store, ws_bc["id"], filename="breast_cancer.csv", source_path=bc_csv)
+        assert ing_bc["version"]["col_count"] == 5
+        assert ing_bc["version"]["row_count"] == 5
 
         # 2. Profiling
         prof_res = run_data_profiling_stage(ws["id"], {}, store)

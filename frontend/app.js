@@ -182,12 +182,83 @@ async function inspectActiveStage() {
   renderStageWorkspace(payload);
 }
 
+function _prettyLabel(key) {
+  return String(key || "")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+async function navigateToStage(stageId, presetConfig = null) {
+  state.activeStageId = stageId;
+  renderWorkflowNav();
+  renderTopControls();
+  await inspectActiveStage();
+  if (presetConfig && typeof presetConfig === "object") {
+    applyConfigToForm(presetConfig);
+  }
+}
+
+function applyConfigToForm(params) {
+  const form = $("secConfigForm");
+  if (!form || !params) return;
+  for (const [k, v] of Object.entries(params)) {
+    const el = form.elements.namedItem(k);
+    if (el) {
+      if (el.type === "checkbox") el.checked = Boolean(v);
+      else el.value = v ?? "";
+    }
+  }
+}
+
+function _renderInlineHitl(p) {
+  const box = $("inlineHitlBox");
+  const hitl = state.workspace?.pending_hitl;
+  if (!hitl || hitl.status !== "pending" || hitl.stage_id !== p.stage_id) {
+    box.classList.add("hidden");
+    box.innerHTML = "";
+    return;
+  }
+  box.classList.remove("hidden");
+  box.innerHTML = `
+    <div>
+      <div class="hitl-title">${escapeHtml(hitl.title || "Approval Required")}</div>
+      <div class="muted">${escapeHtml(hitl.prompt || "")}</div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button id="inlineHitlApproveBtn" class="btn btn-primary btn-sm">Approve &amp; Unlock Downstream</button>
+      <button id="inlineHitlRejectBtn" class="btn btn-sm">Hold</button>
+    </div>`;
+  $("inlineHitlApproveBtn").addEventListener("click", () => resolveHitl(true));
+  $("inlineHitlRejectBtn").addEventListener("click", () => resolveHitl(false));
+}
+
+async function resolveHitl(approved) {
+  const hitl = state.workspace?.pending_hitl;
+  if (!hitl) return;
+  await api(`/api/workspaces/${state.workspaceId}/hitl/approve`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      stage_id: hitl.stage_id,
+      approved,
+      decision: hitl.proposed_decision,
+      user_notes: approved ? "" : "Held for parameter changes.",
+    }),
+  });
+  await refreshWorkspace();
+}
+
 function renderStageWorkspace(p) {
   destroyCharts();
-  const wfItem = (state.workspace.workflow || []).find((s) => s.stage_id === p.stage_id);
-  const orderStr = wfItem ? `STAGE ${String(wfItem.order).padStart(2, "0")}` : "STAGE";
+  const wf = state.workspace.workflow || [];
+  const wfIdx = wf.findIndex((s) => s.stage_id === p.stage_id);
+  const wfItem = wfIdx >= 0 ? wf[wfIdx] : null;
+  const orderStr = wfItem ? `STAGE ${String(wfItem.order).padStart(2, "0")} / ${String(wf.length).padStart(2, "0")}` : "STAGE";
   $("stageEyebrow").textContent = `${orderStr} · ${(p.status || "pending").toUpperCase()}`;
   $("stageHeading").textContent = p.title || p.stage_id;
+
+  $("prevStageBtn").disabled = wfIdx <= 0;
+  $("nextStageBtn").disabled = wfIdx < 0 || wfIdx >= wf.length - 1;
 
   $("stageDurationPill").textContent = `${Math.round(p.duration_ms || 0)} ms`;
   $("stageDurationPill").classList.toggle("hidden", !p.duration_ms);
@@ -201,6 +272,8 @@ function renderStageWorkspace(p) {
     staleBanner.classList.add("hidden");
   }
 
+  _renderInlineHitl(p);
+
   $("uploadPanel").classList.toggle("hidden", p.stage_id !== "dataset_upload");
   const canCompare = ["preprocessing", "eda", "feature_engineering"].includes(p.stage_id);
   $("stageCompareBtn").classList.toggle("hidden", !canCompare);
@@ -209,31 +282,44 @@ function renderStageWorkspace(p) {
   $("secWhat").textContent = p.what || "—";
   $("secWhy").textContent = p.why || "—";
   $("secExpected").textContent = p.expected_output || "—";
-  $("secInterpretation").textContent = p.interpretation || "Run this stage to generate an evidence-grounded interpretation.";
+  $("secInterpretation").innerHTML = renderFormattedChat(
+    p.interpretation || "Run this stage to generate an evidence-grounded interpretation."
+  );
 
-  // Section C: Options
+  // Section C: Interactive Options (clicking an option applies its parameters into Section E)
   const opts = p.options || [];
   $("secOptions").innerHTML = opts.length
     ? opts
         .map(
-          (o) => `
-      <div class="option-item">
+          (o, idx) => `
+      <div class="option-item interactive" data-opt-idx="${idx}" title="Click to apply recommended parameters">
         <div class="option-head">
           <span>${escapeHtml(o.name || o.id)}</span>
-          <span class="mono muted">${escapeHtml(o.compute_cost || "")}</span>
+          <span class="pill mono">${escapeHtml(o.compute_cost || "Select")}</span>
         </div>
-        <div class="muted" style="margin-top:3px;">${escapeHtml(o.description || "")}</div>
-        <div class="option-tags">Interpretability: ${escapeHtml(o.interpretability || "—")} · Pros: ${(o.pros || []).join(", ")}</div>
+        <div class="muted" style="margin-top:4px;">${escapeHtml(o.description || "")}</div>
+        <div class="option-tags">Interpretability: ${escapeHtml(o.interpretability || "—")}${
+            (o.pros || []).length ? " · Pros: " + escapeHtml(o.pros.join(", ")) : ""
+          }</div>
       </div>`
         )
         .join("")
     : `<div class="muted">No discrete sub-options exposed for this stage.</div>`;
 
-  // Section D: Recommended
+  $("secOptions").querySelectorAll(".option-item.interactive").forEach((el) => {
+    el.addEventListener("click", () => {
+      $("secOptions").querySelectorAll(".option-item").forEach((x) => x.classList.remove("selected"));
+      el.classList.add("selected");
+      const opt = opts[parseInt(el.dataset.optIdx, 10)];
+      if (opt && opt.recommended_params) {
+        applyConfigToForm(opt.recommended_params);
+      }
+    });
+  });
+
+  // Section D: Clean Human-Readable Recommendation Card
   const rec = p.recommended || {};
-  $("secRecommended").innerHTML = Object.keys(rec).length
-    ? `<pre class="report-pre" style="max-height:140px;margin:0;">${escapeHtml(JSON.stringify(rec, null, 2))}</pre>`
-    : `<span class="muted">Review configuration parameters in Section E.</span>`;
+  $("secRecommended").innerHTML = _renderRecommendedCard(rec);
 
   // Section E: Dynamic Config Form
   renderConfigForm(p.config_schema || {}, p.current_config || {});
@@ -243,6 +329,27 @@ function renderStageWorkspace(p) {
 
   // Section I: Comparison
   renderComparison(p.comparison || {});
+}
+
+function _renderRecommendedCard(rec) {
+  if (!rec || Object.keys(rec).length === 0) {
+    return `<div class="muted">Review the parameters in Section E and click <strong>Execute Stage</strong>.</div>`;
+  }
+  const pills = [];
+  if (rec.task_type) pills.push(`<span class="pill">Task: ${escapeHtml(rec.task_type)}</span>`);
+  if (rec.option_id) pills.push(`<span class="pill mono">${escapeHtml(rec.option_id)}</span>`);
+  if (Array.isArray(rec.suggested_targets) && rec.suggested_targets.length) {
+    pills.push(`<span class="pill">Candidate Targets: ${escapeHtml(rec.suggested_targets.join(", "))}</span>`);
+  }
+  if (Array.isArray(rec.selected_algorithms) && rec.selected_algorithms.length) {
+    pills.push(`<span class="pill">Algorithms: ${escapeHtml(rec.selected_algorithms.join(", "))}</span>`);
+  }
+  const headline = rec.reason || "Recommended starting configuration for the active dataset.";
+  return `
+    <div class="rec-box">
+      <div class="rec-title">${escapeHtml(headline)}</div>
+      ${pills.length ? `<div class="pill-list">${pills.join("")}</div>` : ""}
+    </div>`;
 }
 
 function renderConfigForm(schema, current) {
@@ -257,23 +364,24 @@ function renderConfigForm(schema, current) {
     .map((k) => {
       const def = schema[k] || {};
       const val = current[k] !== undefined ? current[k] : def.default;
+      const label = _prettyLabel(k);
       if (def.type === "boolean") {
         return `
           <label class="field checkbox-row">
             <input type="checkbox" name="${escapeHtml(k)}" ${val ? "checked" : ""} />
-            <span>${escapeHtml(k)}</span>
+            <span>${escapeHtml(label)}</span>
           </label>`;
       }
       if (def.type === "array" && Array.isArray(def.enum)) {
         const selectedSet = new Set(Array.isArray(val) ? val : def.default || []);
         return `
           <div class="field field-full">
-            <span>${escapeHtml(k)} (select candidates)</span>
-            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+            <span>${escapeHtml(label)} (select one or more)</span>
+            <div style="display:flex;flex-wrap:wrap;gap:10px;margin-top:3px;">
               ${def.enum
                 .map(
                   (opt) => `
-                <label class="checkbox-row mono" style="font-size:11px;">
+                <label class="checkbox-row mono" style="font-size:11.5px;">
                   <input type="checkbox" data-array="${escapeHtml(k)}" value="${escapeHtml(opt)}" ${selectedSet.has(opt) ? "checked" : ""} />
                   <span>${escapeHtml(opt)}</span>
                 </label>`
@@ -285,7 +393,7 @@ function renderConfigForm(schema, current) {
       if (Array.isArray(def.enum)) {
         return `
           <label class="field">
-            <span>${escapeHtml(k)}</span>
+            <span>${escapeHtml(label)}</span>
             <select name="${escapeHtml(k)}" class="ctrl-select mono">
               ${def.enum
                 .map(
@@ -300,7 +408,7 @@ function renderConfigForm(schema, current) {
       const step = def.type === "number" ? "0.05" : "1";
       return `
         <label class="field">
-          <span>${escapeHtml(k)}</span>
+          <span>${escapeHtml(label)}</span>
           <input type="${inputType}" step="${step}" name="${escapeHtml(k)}" value="${escapeHtml(val ?? "")}" class="ctrl-input mono" />
         </label>`;
     })
@@ -327,6 +435,10 @@ function readConfigForm() {
   return cfg;
 }
 
+function _rawDetailsBlock(ar) {
+  return `<details class="raw-toggle"><summary>Developer JSON Details</summary><pre class="report-pre">${escapeHtml(JSON.stringify(ar, null, 2))}</pre></details>`;
+}
+
 function renderActualResults(p) {
   const ar = p.actual_results;
   const container = $("secActualResults");
@@ -334,43 +446,244 @@ function renderActualResults(p) {
   dlLink.classList.add("hidden");
 
   if (!ar || Object.keys(ar).length === 0) {
-    container.innerHTML = `<div class="empty-note">Stage not executed yet. Configure parameters in Section E and click Execute Stage.</div>`;
+    container.innerHTML = `<div class="empty-note">Stage not executed yet. Configure parameters in Section E and click <strong>Execute Stage</strong>.</div>`;
     return;
   }
 
-  // Final report specialized view
-  if (p.stage_id === "final_report" && ar.markdown) {
-    dlLink.classList.remove("hidden");
-    dlLink.href = URL.createObjectURL(new Blob([ar.markdown], { type: "text/markdown" }));
-    const gr = ar.evidence_grounding || {};
+  // 01 · Dataset Upload
+  if (p.stage_id === "dataset_upload") {
+    const colRows = (ar.column_overview || []).map((c) => ({
+      Column: c.name,
+      Type: c.semantic_type,
+      Dtype: c.dtype,
+      Missing: `${c.null_count} (${c.null_percentage}%)`,
+      Unique: c.unique_count,
+    }));
     container.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi-box"><div class="kpi-label">Evidence Grounded</div><div class="kpi-val">${gr.grounded ? "YES" : "REVIEW"}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Numbers Checked</div><div class="kpi-val">${gr.checked ?? 0}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Grounding Rate</div><div class="kpi-val">${((gr.grounding_rate ?? 1) * 100).toFixed(1)}%</div></div>
+        <div class="kpi-box"><div class="kpi-label">File</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.filename || "—")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Version</div><div class="kpi-val">${escapeHtml(ar.version_tag || "v1_raw")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Rows &times; Cols</div><div class="kpi-val">${ar.row_count ?? 0} &times; ${ar.col_count ?? 0}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Num / Cat / Date</div><div class="kpi-val">${(ar.numeric_columns || []).length} / ${(ar.categorical_columns || []).length} / ${(ar.datetime_columns || []).length}</div></div>
       </div>
-      <pre class="report-pre">${escapeHtml(ar.markdown)}</pre>`;
+      ${colRows.length ? `<div class="sec-tag" style="margin-top:8px;">COLUMN INVENTORY</div>${renderSimpleTable(colRows)}` : ""}
+      ${(ar.preview_rows || []).length ? `<div class="sec-tag" style="margin-top:12px;">LOCAL DATA PREVIEW (FIRST ${ar.preview_rows.length} ROWS)</div>${renderSimpleTable(ar.preview_rows)}` : ""}`;
     return;
   }
 
-  // Evaluation leaderboard view + bar chart
+  // 02 · Dataset Identification
+  if (p.stage_id === "dataset_identification" && ar.understanding_report) {
+    const ur = ar.understanding_report || {};
+    const tasks = ar.signals?.candidate_tasks || [];
+    const risks = ur.key_risks || ar.warnings || [];
+    container.innerHTML = `
+      <div class="rec-box">
+        <div class="rec-title">${escapeHtml(ur.domain_assessment || "")}</div>
+        <div class="muted" style="margin-top:4px;"><strong>Granularity:</strong> ${escapeHtml(ur.entity_granularity || "Row-level")}</div>
+      </div>
+      ${risks.length ? `<div class="warn-list"><strong>Detected Risks &amp; Notes:</strong><ul>${risks.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul></div>` : ""}
+      <div class="sec-tag" style="margin-top:12px;">FEASIBLE ANALYTICAL DIRECTIONS (CLICK TO FORMULATE)</div>
+      <div class="task-cards-grid">
+        ${tasks
+          .map(
+            (t) => `
+          <div class="task-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>${escapeHtml(_prettyLabel(t.task_type))}</strong>
+              <span class="pill mono">${t.feasible ? "FEASIBLE" : "N/A"}</span>
+            </div>
+            <div class="muted">${escapeHtml(t.reason || "")}</div>
+            ${(t.candidate_targets || []).length ? `<div class="mono" style="font-size:11px;">Targets: ${escapeHtml(t.candidate_targets.slice(0, 4).join(", "))}</div>` : ""}
+            <button type="button" class="btn btn-sm use-task-btn" data-task="${escapeHtml(t.task_type)}">Formulate as ${escapeHtml(t.task_type)} &rarr;</button>
+          </div>`
+          )
+          .join("")}
+      </div>`;
+    container.querySelectorAll(".use-task-btn").forEach((btn) => {
+      btn.addEventListener("click", () => navigateToStage("problem_formulation", { task_type: btn.dataset.task }));
+    });
+    return;
+  }
+
+  // 03 · Data Profiling & Quality
+  if (p.stage_id === "data_profiling" && ar.profile) {
+    const colsObj = ar.profile.columns || {};
+    const colRows = Object.values(colsObj).map((c) => {
+      const st = c.stats || {};
+      const out = (ar.outlier_summary || {})[c.name];
+      const skew = (ar.skewed_columns || {})[c.name];
+      return {
+        Column: c.name,
+        Type: c.semantic_type,
+        Missing: `${c.null_count} (${c.null_percentage}%)`,
+        Unique: c.unique_count,
+        Mean: st.mean ?? "—",
+        Median: st.median ?? "—",
+        Range: st.min !== undefined ? `${st.min} .. ${st.max}` : "—",
+        Outliers: out ? `${out.outlier_count} (${out.outlier_pct}%)` : 0,
+        Skew: skew ?? "—",
+      };
+    });
+    const warns = ar.warnings || [];
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">Rows &times; Cols</div><div class="kpi-val">${ar.row_count} &times; ${ar.column_count}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Missing Cells</div><div class="kpi-val">${ar.total_missing_cells} (${ar.missing_cell_pct}%)</div></div>
+        <div class="kpi-box"><div class="kpi-label">Duplicates</div><div class="kpi-val">${ar.duplicate_rows} (${ar.duplicate_pct}%)</div></div>
+        <div class="kpi-box"><div class="kpi-label">Outlier Cols</div><div class="kpi-val">${Object.keys(ar.outlier_summary || {}).length}</div></div>
+      </div>
+      ${warns.length ? `<div class="warn-list"><strong>Quality Diagnostics:</strong><ul>${warns.map((w) => `<li>${escapeHtml(w)}</li>`).join("")}</ul></div>` : ""}
+      ${renderSimpleTable(colRows)}`;
+
+    const outlierEntries = Object.entries(ar.outlier_summary || {});
+    if (outlierEntries.length) {
+      addChartCanvas("IQR Outlier Count by Column", {
+        type: "bar",
+        data: {
+          labels: outlierEntries.map(([k]) => k),
+          datasets: [{ label: "Outlier Rows", data: outlierEntries.map(([, v]) => v.outlier_count), backgroundColor: "#f59e0b" }],
+        },
+        options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#93a0b4" } }, y: { ticks: { color: "#93a0b4" } } } },
+      });
+    }
+    return;
+  }
+
+  // 04 · Problem Formulation
+  if (p.stage_id === "problem_formulation") {
+    const chain = (ar.adapted_stage_ids || []).map((id, i) => `<span class="pill mono">${i + 1}. ${escapeHtml(id)}</span>`).join("");
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">Confirmed Task</div><div class="kpi-val">${escapeHtml(ar.task_type || "—")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Target Column</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.target_column || "None (Unsupervised)")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Active Stages</div><div class="kpi-val">${(ar.adapted_stage_ids || []).length}</div></div>
+      </div>
+      <div class="rec-box">
+        <div class="rec-title">Objective: ${escapeHtml(ar.objective || "—")}</div>
+        <div class="pipeline-chain">${chain}</div>
+      </div>`;
+    return;
+  }
+
+  // 05 · Preprocessing
+  if (p.stage_id === "preprocessing" && ar.before_shape) {
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">New Version</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.new_version_tag || "—")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Rows (Before &rarr; After)</div><div class="kpi-val">${ar.before_shape.rows} &rarr; ${ar.after_shape.rows}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Retention</div><div class="kpi-val">${ar.rows_retained_pct}%</div></div>
+        <div class="kpi-box"><div class="kpi-label">Missing Cleared</div><div class="kpi-val">${ar.before_missing_cells} &rarr; ${ar.after_missing_cells}</div></div>
+      </div>
+      <div class="sec-tag" style="margin-top:8px;">APPLIED TRANSFORMATIONS</div>
+      <ul class="chat-list">${(ar.actions || []).map((a) => `<li>${escapeHtml(a)}</li>`).join("")}</ul>`;
+    return;
+  }
+
+  // 06 · Exploratory Data Analysis
+  if (p.stage_id === "eda" && ar.univariate) {
+    const uni = ar.univariate;
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">Primary Feature</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.primary_column || "—")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Corr Method</div><div class="kpi-val">${escapeHtml(ar.corr_method || "pearson")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Strongest Pair |r|</div><div class="kpi-val">${ar.top_correlation_pairs?.[0]?.r ?? "—"}</div></div>
+      </div>
+      ${ar.groupby_table?.length ? `<div class="sec-tag" style="margin-top:8px;">GROUP-BY BREAKDOWN (${escapeHtml(ar.group_by)})</div>${renderSimpleTable(ar.groupby_table)}` : ""}
+      ${ar.top_correlation_pairs?.length ? `<div class="sec-tag" style="margin-top:10px;">TOP CORRELATED FEATURE PAIRS</div>${renderSimpleTable(ar.top_correlation_pairs.slice(0, 8))}` : ""}
+      ${ar.summary_stats?.length ? `<div class="sec-tag" style="margin-top:10px;">NUMERIC SUMMARY STATISTICS</div>${renderSimpleTable(ar.summary_stats)}` : ""}`;
+
+    if (uni.labels?.length) {
+      addChartCanvas(`Distribution: ${uni.column}`, {
+        type: "bar",
+        data: { labels: uni.labels, datasets: [{ label: "Count", data: uni.counts, backgroundColor: "#3b82f6" }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#93a0b4" } }, y: { ticks: { color: "#93a0b4" } } } },
+      });
+    }
+    if (ar.bivariate?.points?.length) {
+      addChartCanvas(`${ar.bivariate.x_col} vs ${ar.bivariate.y_col} (r=${ar.bivariate.correlation})`, {
+        type: "scatter",
+        data: { datasets: [{ label: "Observations", data: ar.bivariate.points, backgroundColor: "#10b981" }] },
+        options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: "#93a0b4" } }, y: { ticks: { color: "#93a0b4" } } } },
+      });
+    }
+    return;
+  }
+
+  // 07 · Feature Engineering
+  if (p.stage_id === "feature_engineering" && ar.before_columns_count !== undefined) {
+    const mi = (ar.mutual_info_ranking || []).slice(0, 10);
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">New Version</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.new_version_tag || "—")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Columns</div><div class="kpi-val">${ar.before_columns_count} &rarr; ${ar.after_columns_count}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Added / Dropped</div><div class="kpi-val">+${(ar.added_columns || []).length} / -${(ar.dropped_columns || []).length}</div></div>
+      </div>
+      ${(ar.added_columns || []).length ? `<div class="muted" style="margin-bottom:6px;"><strong>Added Features:</strong> ${escapeHtml(ar.added_columns.join(", "))}</div>` : ""}
+      ${mi.length ? renderSimpleTable(mi) : ""}`;
+    if (mi.length) {
+      addChartCanvas("Mutual Information Feature Ranking", {
+        type: "bar",
+        data: { labels: mi.map((m) => m.feature), datasets: [{ label: "Mutual Info", data: mi.map((m) => m.mutual_info), backgroundColor: "#10b981" }] },
+        options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#93a0b4" } }, y: { ticks: { color: "#93a0b4" } } } },
+      });
+    }
+    return;
+  }
+
+  // 08 · Algorithm Selection
+  if (p.stage_id === "algorithm_selection" && ar.selected_algorithms) {
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">Task Type</div><div class="kpi-val">${escapeHtml(ar.task_type)}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Random Seed</div><div class="kpi-val">${ar.random_seed}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Test Split / CV</div><div class="kpi-val">${Math.round((ar.test_size || 0.2) * 100)}% / ${ar.cv_folds}-fold</div></div>
+      </div>
+      <div class="rec-box">
+        <div class="rec-title">Selected Candidates (${ar.selected_algorithms.length})</div>
+        <div class="pill-list">${ar.selected_algorithms.map((a) => `<span class="pill mono">${escapeHtml(a)}</span>`).join("")}</div>
+      </div>`;
+    return;
+  }
+
+  // 09 · Model Training
+  if (p.stage_id === "model_training" && Array.isArray(ar.experiments)) {
+    container.innerHTML = `
+      <div class="exp-cards-grid">
+        ${ar.experiments
+          .map(
+            (e) => `
+          <div class="exp-card">
+            <div style="display:flex;justify-content:space-between;align-items:center;">
+              <strong>${escapeHtml(e.algorithm)}</strong>
+              <span class="status-badge st-${escapeHtml(e.status)}">${escapeHtml(e.status)}</span>
+            </div>
+            <div class="muted mono">Duration: ${e.duration_ms} ms · Seed: ${e.random_seed}</div>
+            <div class="muted mono">Validation: ${escapeHtml(Object.entries(e.val_metrics || {}).filter(([,v]) => typeof v !== "object").map(([k, v]) => `${k}=${v}`).join(" | "))}</div>
+          </div>`
+          )
+          .join("")}
+      </div>`;
+    return;
+  }
+
+  // 10 · Evaluation & Comparison
   if (p.stage_id === "evaluation" && Array.isArray(ar.leaderboard)) {
     const metric = ar.primary_metric || "score";
     container.innerHTML = `
       <div class="kpi-grid">
-        <div class="kpi-box"><div class="kpi-label">Best Candidate</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.best_algorithm || "—")}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Top Candidate</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.best_algorithm || "—")}</div></div>
         <div class="kpi-box"><div class="kpi-label">Primary Metric</div><div class="kpi-val">${escapeHtml(metric)}</div></div>
         <div class="kpi-box"><div class="kpi-label">Experiments</div><div class="kpi-val">${ar.leaderboard.length}</div></div>
       </div>
       ${renderSimpleTable(
         ar.leaderboard.map((r) => ({
-          algorithm: r.algorithm,
-          val_score: r.val_primary,
-          train_score: r.train_primary,
-          gen_gap: r.generalization_gap,
-          overfit_risk: r.overfitting_risk,
-          cv_mean: r.cv_mean ?? "—",
-          duration_ms: r.duration_ms,
+          Algorithm: r.algorithm,
+          Val_Score: r.val_primary,
+          Train_Score: r.train_primary,
+          Gen_Gap: r.generalization_gap,
+          Overfit_Risk: r.overfitting_risk,
+          CV_Mean: r.cv_mean ?? "—",
+          Duration_ms: r.duration_ms,
         }))
       )}`;
     addChartCanvas(`Validation vs Train (${metric})`, {
@@ -387,40 +700,7 @@ function renderActualResults(p) {
     return;
   }
 
-  // EDA specialized view + real Chart.js histogram & bivariate scatter
-  if (p.stage_id === "eda" && ar.univariate) {
-    const uni = ar.univariate;
-    container.innerHTML = `
-      <div class="kpi-grid">
-        <div class="kpi-box"><div class="kpi-label">Primary Feature</div><div class="kpi-val" style="font-size:13px;">${escapeHtml(ar.primary_column || "—")}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Corr Method</div><div class="kpi-val">${escapeHtml(ar.corr_method || "pearson")}</div></div>
-        <div class="kpi-box"><div class="kpi-label">Top Pair |r|</div><div class="kpi-val">${ar.top_correlation_pairs?.[0]?.r ?? "—"}</div></div>
-      </div>
-      ${ar.groupby_table?.length ? `<div class="muted mono" style="margin-top:6px;">Group-By Summary (${escapeHtml(ar.group_by)}):</div>${renderSimpleTable(ar.groupby_table)}` : ""}`;
-
-    if (uni.labels?.length) {
-      addChartCanvas(`Distribution: ${uni.column}`, {
-        type: "bar",
-        data: {
-          labels: uni.labels,
-          datasets: [{ label: "Count", data: uni.counts, backgroundColor: "#3b82f6" }],
-        },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#93a0b4" } }, y: { ticks: { color: "#93a0b4" } } } },
-      });
-    }
-    if (ar.bivariate?.points?.length) {
-      addChartCanvas(`${ar.bivariate.x_col} vs ${ar.bivariate.y_col} (r=${ar.bivariate.correlation})`, {
-        type: "scatter",
-        data: {
-          datasets: [{ label: "Observations", data: ar.bivariate.points, backgroundColor: "#10b981" }],
-        },
-        options: { responsive: true, maintainAspectRatio: false, scales: { x: { ticks: { color: "#93a0b4" } }, y: { ticks: { color: "#93a0b4" } } } },
-      });
-    }
-    return;
-  }
-
-  // Explainability (SHAP) specialized view
+  // 11 · Explainability & Error Analysis
   if (p.stage_id === "explainability" && ar.global_importance) {
     const topGlobal = ar.global_importance.slice(0, 10);
     const localContribs = ar.local_explanation?.top_contributions || [];
@@ -430,36 +710,57 @@ function renderActualResults(p) {
         <div class="kpi-box"><div class="kpi-label">Explainer</div><div class="kpi-val" style="font-size:12px;">${escapeHtml(ar.method)}</div></div>
         <div class="kpi-box"><div class="kpi-label">Local Row #</div><div class="kpi-val">${ar.local_explanation?.dataset_row_index ?? "—"}</div></div>
       </div>
-      <div class="muted" style="margin-bottom:6px;">${escapeHtml(ar.disclaimer || "")}</div>
-      ${localContribs.length ? `<div class="muted mono">Local Prediction Attribution (actual=${ar.local_explanation.actual}, pred=${ar.local_explanation.predicted}):</div>${renderSimpleTable(localContribs)}` : ""}`;
+      <div class="warn-list">${escapeHtml(ar.disclaimer || "")}</div>
+      ${localContribs.length ? `<div class="sec-tag" style="margin-top:8px;">LOCAL PREDICTION EXPLANATION (ACTUAL=${ar.local_explanation.actual}, PRED=${ar.local_explanation.predicted})</div>${renderSimpleTable(localContribs)}` : ""}`;
     if (topGlobal.length) {
       addChartCanvas("Global SHAP Feature Attribution", {
         type: "bar",
-        data: {
-          labels: topGlobal.map((g) => g.feature),
-          datasets: [{ label: "Mean |SHAP|", data: topGlobal.map((g) => g.mean_abs_shap ?? g.importance), backgroundColor: "#f59e0b" }],
-        },
+        data: { labels: topGlobal.map((g) => g.feature), datasets: [{ label: "Mean |SHAP|", data: topGlobal.map((g) => g.mean_abs_shap ?? g.importance), backgroundColor: "#f59e0b" }] },
         options: { indexAxis: "y", responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: "#93a0b4" } }, y: { ticks: { color: "#93a0b4" } } } },
       });
     }
     return;
   }
 
-  // Default structured JSON + compact table fallback for profiling / prep / feature / understanding / training
-  container.innerHTML = `<pre class="report-pre">${escapeHtml(JSON.stringify(ar, null, 2))}</pre>`;
+  // 12 · Final Report (Clean Formatted Report)
+  if (p.stage_id === "final_report" && ar.markdown) {
+    dlLink.classList.remove("hidden");
+    dlLink.href = URL.createObjectURL(new Blob([ar.markdown], { type: "text/markdown" }));
+    const gr = ar.evidence_grounding || {};
+    container.innerHTML = `
+      <div class="kpi-grid">
+        <div class="kpi-box"><div class="kpi-label">Evidence Grounded</div><div class="kpi-val">${gr.grounded ? "YES" : "REVIEW"}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Numbers Checked</div><div class="kpi-val">${gr.checked ?? 0}</div></div>
+        <div class="kpi-box"><div class="kpi-label">Grounding Rate</div><div class="kpi-val">${((gr.grounding_rate ?? 1) * 100).toFixed(1)}%</div></div>
+      </div>
+      <div class="report-rendered msg-text">${renderFormattedChat(ar.markdown)}</div>`;
+    return;
+  }
+
+  container.innerHTML = `<div class="muted">Execution completed.</div>${_rawDetailsBlock(ar)}`;
 }
 
 function renderComparison(comp) {
   const el = $("secComparison");
   if (!comp || Object.keys(comp).length === 0) {
-    el.innerHTML = `<div class="empty-note">Use "Compare Alternatives" or train multiple algorithms to populate side-by-side comparisons.</div>`;
+    el.innerHTML = `<div class="empty-note">Click <strong>Compare Alternatives</strong> in the header or train multiple candidate models to view side-by-side metrics.</div>`;
     return;
   }
   if (Array.isArray(comp.rows) && comp.rows.length) {
-    el.innerHTML = renderSimpleTable(comp.rows);
+    el.innerHTML =
+      (comp.interpretation ? `<div class="rec-box" style="margin-bottom:8px;"><div class="rec-title">${escapeHtml(comp.interpretation)}</div></div>` : "")
+      + renderSimpleTable(comp.rows);
     return;
   }
-  el.innerHTML = `<pre class="report-pre">${escapeHtml(JSON.stringify(comp, null, 2))}</pre>`;
+  if (Array.isArray(comp.pearson_top_pairs) && Array.isArray(comp.spearman_top_pairs)) {
+    el.innerHTML = `
+      <div class="two-col">
+        <div><div class="sec-tag">PEARSON TOP PAIRS</div>${renderSimpleTable(comp.pearson_top_pairs)}</div>
+        <div><div class="sec-tag">SPEARMAN TOP PAIRS</div>${renderSimpleTable(comp.spearman_top_pairs)}</div>
+      </div>`;
+    return;
+  }
+  el.innerHTML = _rawDetailsBlock(comp);
 }
 
 function renderSimpleTable(rows) {
@@ -747,45 +1048,59 @@ window.addEventListener("DOMContentLoaded", async () => {
     });
   });
 
-  $("uploadFileBtn").addEventListener("click", async () => {
-    const file = $("datasetFileInput").files[0];
+  async function uploadSelectedFile(file) {
     if (!file) return alert("Select a CSV, Excel, or JSON file first.");
-    const fd = new FormData();
-    fd.append("file", file);
-    await api(`/api/workspaces/${state.workspaceId}/datasets/upload`, { method: "POST", body: fd });
-    await refreshWorkspace();
+    const statusEl = $("uploadStatusMsg");
+    statusEl.classList.remove("hidden");
+    statusEl.textContent = `Uploading & profiling ${file.name} (${(file.size / 1024).toFixed(1)} KB)...`;
+    $("uploadFileBtn").disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      await api(`/api/workspaces/${state.workspaceId}/datasets/upload`, { method: "POST", body: fd });
+      statusEl.textContent = `Uploaded ${file.name} successfully.`;
+      state.activeStageId = "dataset_upload";
+      await refreshWorkspace();
+    } catch (err) {
+      statusEl.textContent = `Upload failed: ${err.message}`;
+    } finally {
+      $("uploadFileBtn").disabled = false;
+    }
+  }
+
+  $("datasetFileInput").addEventListener("change", () => {
+    const f = $("datasetFileInput").files[0];
+    if (f) {
+      $("selectedFileLabel").textContent = `Ready to upload: ${f.name} (${(f.size / 1024).toFixed(1)} KB)`;
+    }
   });
 
-  $("loadSampleBtn").addEventListener("click", async () => {
-    await api(`/api/workspaces/${state.workspaceId}/datasets/upload?sample=sample_ecommerce.csv`, { method: "POST" });
-    await refreshWorkspace();
+  $("uploadFileBtn").addEventListener("click", () => uploadSelectedFile($("datasetFileInput").files[0]));
+
+  const dz = $("uploadDropzone");
+  dz.addEventListener("dragover", (e) => { e.preventDefault(); dz.classList.add("dragover"); });
+  dz.addEventListener("dragleave", () => dz.classList.remove("dragover"));
+  dz.addEventListener("drop", async (e) => {
+    e.preventDefault();
+    dz.classList.remove("dragover");
+    const file = e.dataTransfer?.files?.[0];
+    if (file) await uploadSelectedFile(file);
   });
 
-  $("hitlApproveBtn").addEventListener("click", async () => {
-    const hitl = state.workspace?.pending_hitl;
-    if (!hitl) return;
-    await api(`/api/workspaces/${state.workspaceId}/hitl/approve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        stage_id: hitl.stage_id,
-        approved: true,
-        decision: hitl.proposed_decision,
-      }),
-    });
-    await refreshWorkspace();
+  $("prevStageBtn").addEventListener("click", async () => {
+    const wf = state.workspace?.workflow || [];
+    const idx = wf.findIndex((s) => s.stage_id === state.activeStageId);
+    if (idx > 0) await navigateToStage(wf[idx - 1].stage_id);
   });
 
-  $("hitlRejectBtn").addEventListener("click", async () => {
-    const hitl = state.workspace?.pending_hitl;
-    if (!hitl) return;
-    await api(`/api/workspaces/${state.workspaceId}/hitl/approve`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ stage_id: hitl.stage_id, approved: false, user_notes: "Held for parameter changes." }),
-    });
-    await refreshWorkspace();
+  $("nextStageBtn").addEventListener("click", async () => {
+    const wf = state.workspace?.workflow || [];
+    const idx = wf.findIndex((s) => s.stage_id === state.activeStageId);
+    if (idx >= 0 && idx < wf.length - 1) await navigateToStage(wf[idx + 1].stage_id);
   });
+
+  $("hitlApproveBtn").addEventListener("click", () => resolveHitl(true));
+  $("hitlRejectBtn").addEventListener("click", () => resolveHitl(false));
 
   $("stageRefreshBtn").addEventListener("click", inspectActiveStage);
   $("stageRunBtn").addEventListener("click", executeActiveStage);
