@@ -1,518 +1,272 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>AutoAnalytics — Autonomous Data Analytics Platform</title>
-  <meta name="description" content="Evidence-grounded conversational analytics platform. Ingest datasets, explore trends, run predictive models, and inspect causal drivers.">
-  
-  <!-- Typography (Inter) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
-  
-  <!-- Chart.js for Visualizations -->
-  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-  
-  <!-- App Stylesheet -->
-  <link rel="stylesheet" href="index.css?v=3">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AutoAnalytics Lab — Explainable Agentic Data Science Platform</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <link rel="stylesheet" href="index.css" />
 </head>
 <body>
-
-  <div class="app-layout">
-    
-    <!-- ── Top Header Navigation ─────────────────────────────────── -->
-    <header class="app-header">
-      <div class="header-left">
-        <!-- Professional Geometric Wordmark -->
-        <div class="brand" onclick="switchMainTab('chat')">
-          <div class="brand-symbol">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/>
-            </svg>
-          </div>
+  <div class="app-shell">
+    <!-- Top Laboratory Control Bar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="brand">
+          <span class="brand-dot"></span>
           <span class="brand-name">AutoAnalytics</span>
+          <span class="brand-tag">LAB v0.5</span>
         </div>
 
-        <!-- Primary Navigation Switcher -->
-        <nav class="main-nav">
-          <button class="nav-tab active" id="tab-btn-chat" onclick="switchMainTab('chat')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-            </svg>
-            <span>AI Analyst</span>
-          </button>
-          <button class="nav-tab" id="tab-btn-advanced" onclick="switchMainTab('advanced')">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="18" height="18" rx="2" ry="2"/>
-              <line x1="3" y1="9" x2="21" y2="9"/>
-              <line x1="9" y1="21" x2="9" y2="9"/>
-            </svg>
-            <span>Advanced Analytics</span>
-          </button>
+        <nav class="mode-tabs" aria-label="Primary Mode">
+          <button id="modeLabBtn" class="mode-tab active" data-mode="lab">Experimentation Lab</button>
+          <button id="modeBenchBtn" class="mode-tab" data-mode="benchmark">InfiAgent-DABench Benchmark</button>
         </nav>
       </div>
 
-      <div class="header-right">
-        <!-- Active Dataset Pill (Shown when dataset is loaded) -->
-        <div class="dataset-pill" id="header-dataset-pill" style="display: none;">
-          <div class="dataset-dot"></div>
-          <span class="dataset-name" id="header-dataset-name">dataset.csv</span>
-          <span class="dataset-meta" id="header-dataset-meta">0 rows</span>
-          <button class="btn-icon-pill" onclick="triggerFileInput()" title="Upload a different dataset">Replace</button>
+      <div class="topbar-right">
+        <div class="control-group" id="workspaceControls">
+          <label class="ctrl-label" for="workspaceSelect">Workspace</label>
+          <select id="workspaceSelect" class="ctrl-select"></select>
+          <button id="newWorkspaceBtn" class="btn btn-sm">+ New</button>
         </div>
 
-        <!-- Hidden Global File Input -->
-        <input type="file" id="global-file-input" accept=".csv,.xlsx,.xls,.json" style="display:none;" onchange="handleFileSelected(event)">
+        <div class="control-group" id="versionControlGroup">
+          <label class="ctrl-label" for="versionSelect">Dataset Version</label>
+          <select id="versionSelect" class="ctrl-select mono"></select>
+        </div>
 
-        <!-- Privacy Status Indicator -->
-        <div class="privacy-badge" id="header-privacy-badge" title="Active Privacy Tier enforced on external LLM calls">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
-          </svg>
-          <span id="header-privacy-label">STRICT PRIVACY</span>
+        <div class="control-group">
+          <span class="ctrl-label">Privacy</span>
+          <div class="privacy-switch" id="privacySwitch" role="group" aria-label="Privacy policy">
+            <button class="priv-btn active" data-privacy="STRICT">STRICT</button>
+            <button class="priv-btn" data-privacy="STANDARD">STANDARD</button>
+            <button class="priv-btn" data-privacy="FULL">FULL</button>
+          </div>
         </div>
       </div>
     </header>
 
-    <!-- ── Main Workspace Body ───────────────────────────────────── -->
-    <main class="main-body">
-
-      <!-- ======================================================== -->
-      <!-- VIEW 1: AI Analyst Conversational Workspace              -->
-      <!-- ======================================================== -->
-      <section id="view-chat-workspace" class="workspace-view active-view">
-        
-        <!-- Header -->
-        <div class="workspace-header">
-          <div class="workspace-title-row">
-            <h1 class="workspace-title">AI Analyst</h1>
+    <!-- MODE 1: 3-Panel Interactive Experimentation Lab -->
+    <main id="labView" class="lab-grid">
+      <!-- LEFT PANEL: Adaptive Analytical Workflow -->
+      <aside class="panel panel-left" aria-label="Analytical Workflow">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Analytical Workflow</div>
+            <div class="panel-sub" id="workflowTaskMeta">Task: unassigned</div>
           </div>
-          <p class="workspace-desc">Explore your data, validate hypotheses, and uncover actionable business insights.</p>
+          <span class="pill mono" id="stageCountPill">0 stages</span>
         </div>
 
-        <!-- Compact Dataset Upload Dropzone -->
-        <div class="hero-section" id="hero-upload-container">
-          <div class="upload-dropzone" id="upload-dropzone" 
-               ondragover="handleDragOver(event)" 
-               ondragleave="handleDragLeave(event)" 
-               ondrop="handleFileDrop(event)"
-               onclick="triggerFileInput()">
-            
-            <div class="upload-left-content">
-              <div class="upload-icon-wrapper">
-                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
-                  <polyline points="17 8 12 3 7 8"/>
-                  <line x1="12" y1="3" x2="12" y2="15"/>
-                </svg>
-              </div>
-              <div class="upload-text-block">
-                <div class="upload-main-text">Upload dataset for analysis</div>
-                <div class="upload-sub-text">Drag and drop CSV, XLSX, or JSON file here</div>
-              </div>
-            </div>
-            
-            <button class="btn btn-primary upload-btn" type="button" onclick="event.stopPropagation(); triggerFileInput();">
-              <span>+ Choose File</span>
-            </button>
-
-            <!-- Loading overlay during upload -->
-            <div class="upload-loading-overlay" id="upload-loading-overlay" style="display: none;">
-              <div class="spinner"></div>
-              <div class="loading-text" id="upload-status-text">Ingesting dataset and profiling schema...</div>
-            </div>
+        <div id="hitlBanner" class="hitl-banner hidden">
+          <div class="hitl-title" id="hitlBannerTitle">Approval Required</div>
+          <div class="hitl-desc" id="hitlBannerDesc"></div>
+          <div class="hitl-actions">
+            <button id="hitlApproveBtn" class="btn btn-primary btn-sm">Approve &amp; Continue</button>
+            <button id="hitlRejectBtn" class="btn btn-sm">Hold</button>
           </div>
         </div>
 
-        <!-- Active Dataset Context Strip (Shown once dataset is loaded) -->
-        <div class="active-dataset-banner" id="active-dataset-banner" style="display: none;">
-          <div class="dataset-info-group">
-            <div class="file-icon-badge">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-                <line x1="16" y1="13" x2="8" y2="13"/>
-                <line x1="16" y1="17" x2="8" y2="17"/>
-                <polyline points="10 9 9 9 8 9"/>
-              </svg>
-            </div>
-            <div>
-              <div class="dataset-title-text" id="banner-dataset-name">dataset.csv</div>
-              <div class="dataset-subtitle-text" id="banner-dataset-meta">Ready for natural-language queries</div>
-            </div>
+        <div id="workflowList" class="workflow-list"></div>
+      </aside>
+
+      <!-- CENTER PANEL: 10-Section Interactive Stage Workspace -->
+      <section class="panel panel-center" aria-label="Stage Workspace">
+        <div class="workspace-head">
+          <div>
+            <div class="eyebrow mono" id="stageEyebrow">STAGE 01 · PENDING</div>
+            <h1 class="stage-heading" id="stageHeading">Select or Start Dataset Upload</h1>
           </div>
-          <div class="dataset-actions-group">
-            <button class="btn btn-secondary btn-sm" onclick="switchMainTab('advanced')">View in Advanced Analytics →</button>
-            <button class="btn btn-ghost btn-sm" onclick="triggerFileInput()">Replace</button>
+          <div class="workspace-head-actions">
+            <span class="pill mono hidden" id="stageDurationPill">0 ms</span>
+            <span class="pill pill-warn hidden" id="stageStalePill">STALE</span>
+            <button id="stageRefreshBtn" class="btn btn-sm">Inspect</button>
+            <button id="stageCompareBtn" class="btn btn-sm hidden">Compare Alternatives</button>
+            <button id="stageRunBtn" class="btn btn-primary btn-sm">Run Stage</button>
           </div>
         </div>
 
-        <!-- Conversational Chat Container -->
-        <div class="chat-section">
-          <div class="chat-card">
-            
-            <!-- Chat Card Header -->
-            <div class="chat-card-header">
-              <div class="chat-header-title">
-                <div class="assistant-avatar-badge">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3"/>
-                    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-                  </svg>
-                </div>
-                <div>
-                  <div class="agent-name">AutoAnalytics Assistant</div>
-                  <div class="agent-sub">Evidence-grounded analytical reasoning</div>
-                </div>
-              </div>
-              <div class="chat-header-actions" style="display: flex; align-items: center; gap: 10px;">
-                <label class="research-toggle" title="Route every question through the 12-stage adaptive Python research graph">
-                  <input type="checkbox" id="toggle-research-mode">
-                  <span>Deep Research Mode</span>
-                </label>
-                <button class="btn-clear" onclick="clearChatHistory()" title="Clear Conversation">Clear Chat</button>
-              </div>
-            </div>
+        <div id="stageStaleBanner" class="stale-banner hidden"></div>
 
-            <!-- Messages Stream -->
-            <div class="chat-messages" id="chat-messages-container">
-              
-              <!-- Initial Welcome Message -->
-              <div class="chat-msg msg-agent">
-                <div class="msg-avatar-icon">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <circle cx="12" cy="12" r="3"/>
-                    <path d="M12 2v2m0 16v2m-10-10h2m16 0h2"/>
-                  </svg>
-                </div>
-                <div class="msg-bubble">
-                  <p><strong>Welcome to AutoAnalytics.</strong></p>
-                  <p>Upload a CSV, XLSX, or JSON dataset to begin. I can answer questions in plain English, compute aggregates, identify customer churn patterns, and forecast revenue trends.</p>
+        <!-- Upload dropbar shown cleanly when stage is dataset_upload -->
+        <div id="uploadPanel" class="card hidden">
+          <div class="card-label">Dataset Ingestion (Immutable v1_raw)</div>
+          <div class="upload-row">
+            <input type="file" id="datasetFileInput" accept=".csv,.xlsx,.xls,.json" class="file-input" />
+            <button id="uploadFileBtn" class="btn btn-primary">Upload Dataset</button>
+            <span class="muted">or</span>
+            <button id="loadSampleBtn" class="btn">Load sample_ecommerce.csv</button>
+          </div>
+        </div>
+
+        <!-- Structured A–J Sections -->
+        <div id="stageSections" class="sections-stack">
+          <div class="two-col">
+            <div class="card">
+              <div class="sec-tag">A · WHAT ARE WE DOING?</div>
+              <p class="sec-body" id="secWhat">—</p>
+            </div>
+            <div class="card">
+              <div class="sec-tag">B · WHY IS THIS REQUIRED?</div>
+              <p class="sec-body" id="secWhy">—</p>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="sec-tag">C · AVAILABLE OPTIONS</div>
+              <div id="secOptions" class="options-list"></div>
+            </div>
+            <div class="card">
+              <div class="sec-tag">D · RECOMMENDED APPROACH</div>
+              <div id="secRecommended" class="sec-body">—</div>
+            </div>
+          </div>
+
+          <div class="two-col">
+            <div class="card">
+              <div class="sec-tag">E · INPUT CONFIGURATION</div>
+              <form id="secConfigForm" class="config-form"></form>
+            </div>
+            <div class="card">
+              <div class="sec-tag">F · EXPECTED OUTPUT</div>
+              <p class="sec-body" id="secExpected">—</p>
+              <div class="exec-bar">
+                <span class="sec-tag">G · EXECUTION</span>
+                <div class="exec-controls">
+                  <button type="button" id="execRunBtn" class="btn btn-primary">Execute Stage</button>
+                  <button type="button" id="execAsyncBtn" class="btn hidden">Run Async Experiments</button>
                 </div>
               </div>
-
-            </div>
-
-            <!-- Suggested Prompt Chips -->
-            <div class="prompt-chips" id="prompt-chips-container">
-              <button class="chip" onclick="sendPrompt('What can you tell me about this dataset?')">Summarize dataset</button>
-              <button class="chip" onclick="sendPrompt('Find unusual patterns')">Find unusual patterns</button>
-              <button class="chip" onclick="sendPrompt('What are my biggest opportunities?')">Identify opportunities</button>
-              <button class="chip" onclick="sendPrompt('What are my top 5 products?')">Top 5 products by revenue</button>
-            </div>
-
-            <!-- Input Composer Bar -->
-            <div class="chat-input-bar">
-              <div class="input-container">
-                <input type="text" id="chat-input" class="chat-input-field"
-                       placeholder="Ask a question about your data... (e.g. 'What is the total revenue by category?')" 
-                       onkeydown="handleChatKeydown(event)">
-                <button class="btn-send" id="btn-send-chat" onclick="handleSendChat()" title="Send Question (Enter)">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="22" y1="2" x2="11" y2="13"/>
-                    <polygon points="22 2 15 22 11 13 2 9 22 2"/>
-                  </svg>
-                </button>
-              </div>
-            </div>
-
-          </div>
-        </div>
-
-      </section>
-
-      <!-- ======================================================== -->
-      <!-- VIEW 2: Advanced Analytics Workspace                      -->
-      <!-- ======================================================== -->
-      <section id="view-advanced-workspace" class="workspace-view" style="display: none;">
-        
-        <!-- Advanced Workspace Header Banner -->
-        <div class="advanced-banner">
-          <div class="advanced-banner-left">
-            <h1 class="advanced-title">Advanced Analytics</h1>
-            <span class="advanced-subtitle">Technical models, statistical metrics, and data explorer</span>
-          </div>
-
-          <!-- Secondary Tabs inside Advanced Analytics -->
-          <div class="advanced-tabs">
-            <button class="adv-tab active" id="adv-tab-overview" onclick="switchAdvTab('overview')">Executive Overview</button>
-            <button class="adv-tab" id="adv-tab-predictive" onclick="switchAdvTab('predictive')">Predictive &amp; SHAP</button>
-            <button class="adv-tab" id="adv-tab-dataset" onclick="switchAdvTab('dataset')">Dataset &amp; Privacy</button>
-            <button class="adv-tab" id="adv-tab-sql" onclick="switchAdvTab('sql')">SQL Studio</button>
-          </div>
-        </div>
-
-        <!-- Compact Empty State Notice for Advanced Analytics (when no dataset loaded) -->
-        <div id="adv-empty-notice" class="adv-empty-box" style="display: none;">
-          <div class="empty-icon">
-            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
-              <polyline points="3.27 6.96 12 12.01 20.73 6.96"/>
-              <line x1="12" y1="22.08" x2="12" y2="12"/>
-            </svg>
-          </div>
-          <div class="empty-title">Dataset Required</div>
-          <div class="empty-subtitle">Upload a dataset in the AI Analyst workspace to generate executive metrics, 90-day ARIMA forecasts, and SHAP feature attributions.</div>
-          <button class="btn btn-primary btn-sm" onclick="switchMainTab('chat')">Upload Dataset</button>
-        </div>
-
-        <!-- 1. Executive Overview Sub-View -->
-        <div id="adv-subview-overview" class="adv-subview active-subview">
-          
-          <!-- KPI Metrics Row -->
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <div class="kpi-label">Total Revenue</div>
-              <div class="kpi-value" id="kpi-revenue">—</div>
-              <div class="kpi-trend" id="kpi-revenue-sub">Ingested Dataset</div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-label">Avg Order Value</div>
-              <div class="kpi-value" id="kpi-aov">—</div>
-              <div class="kpi-trend" id="kpi-aov-sub">Cleaned Transactions</div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-label">Active Customers</div>
-              <div class="kpi-value" id="kpi-customers">—</div>
-              <div class="kpi-trend" id="kpi-customers-sub">Profiled Entities</div>
-            </div>
-
-            <div class="kpi-card">
-              <div class="kpi-label">Predicted Churn Risk</div>
-              <div class="kpi-value" id="kpi-churn">—</div>
-              <div class="kpi-trend" id="kpi-churn-sub">Logistic Regression Baseline</div>
-            </div>
-          </div>
-
-          <!-- Charts Row -->
-          <div class="grid-2col">
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Revenue Trend &amp; 90-Day Forecast</h2>
-                <span class="badge-impact" id="forecast-trend-badge">ARIMA Forecast</span>
-              </div>
-              <div style="height: 250px; position: relative;">
-                <canvas id="revenueForecastChart"></canvas>
-                <div id="forecast-chart-empty" class="chart-empty-msg" style="display:none;"></div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title" id="category-chart-title">Revenue Distribution by Category</h2>
-              </div>
-              <div style="height: 250px; position: relative;">
-                <canvas id="categoryRevenueChart"></canvas>
-                <div id="category-chart-empty" class="chart-empty-msg" style="display:none;"></div>
-              </div>
-            </div>
-          </div>
-
-          <!-- Automated LLM Insights & Recommendations -->
-          <div class="grid-2col" style="margin-top: 16px;">
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Automated Business Insights</h2>
-                <span class="badge-impact">Evidence Grounded</span>
-              </div>
-              <div class="insights-list" id="insights-container">
-                <div class="insight-item">Upload a dataset to generate automated business insights.</div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Strategic Recommendations</h2>
-                <span class="badge-impact">Actionable</span>
-              </div>
-              <div class="insights-list" id="recommendations-container">
-                <div class="insight-item">Upload a dataset to generate strategic recommendations.</div>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- 2. Predictive & SHAP Sub-View -->
-        <div id="adv-subview-predictive" class="adv-subview" style="display: none;">
-          
-          <div class="grid-2col">
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Global SHAP Feature Importance</h2>
-                <span class="badge-impact">LinearExplainer</span>
-              </div>
-              <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 14px;">
-                Mean absolute Shapley value attribution across customer feature vectors.
-              </p>
-              <div style="height: 240px; position: relative;">
-                <canvas id="shapGlobalChart"></canvas>
-                <div id="shap-chart-empty" class="chart-empty-msg" style="display:none;"></div>
-              </div>
-            </div>
-
-            <div class="card">
-              <div class="card-header">
-                <h2 class="card-title">Customer Diagnosis &amp; Factor Attribution</h2>
-                <span class="badge-impact" id="explain-cust-badge">Select Customer</span>
-              </div>
-              <div class="cust-search-row" style="display:flex; gap:8px; margin-bottom:12px;">
-                <input type="text" id="customer-explain-input" class="chat-input-field" style="padding: 6px 10px; font-size:12px; border:1px solid var(--border-default); border-radius:6px;" placeholder="Enter customer ID (e.g. CUST_0042)">
-                <button class="btn btn-primary btn-sm" type="button" onclick="explainCustomerInput()">Explain</button>
-              </div>
-              <div class="quick-cust-row" id="quick-cust-buttons" style="margin-bottom: 12px;"></div>
-              <div id="customer-explain-content" style="font-size: 13px; line-height: 1.6;">
-                <p style="color: var(--text-muted);">Select or enter a customer identifier to inspect individual SHAP risk factors.</p>
-              </div>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- 3. Dataset & Privacy Sub-View -->
-        <div id="adv-subview-dataset" class="adv-subview" style="display: none;">
-          
-          <div class="card" style="margin-bottom: 16px;">
-            <div class="card-header">
-              <h2 class="card-title">Privacy Shield Configuration</h2>
-            </div>
-            <p style="font-size: 13px; color: var(--text-muted); margin-bottom: 12px;">
-              AutoAnalytics enforces local execution boundaries. External LLM prompts receive sanitized metadata according to the selected tier.
-            </p>
-            <select id="privacy-tier-select" class="btn btn-secondary btn-sm" onchange="changePrivacyMode(this.value)">
-              <option value="STRICT" selected>STRICT (Zero Row Exposure — Aggregates Only)</option>
-              <option value="STANDARD">STANDARD (Safe Groupings &amp; Profiles)</option>
-              <option value="FULL">FULL (Opt-In Local Debugging)</option>
-            </select>
-          </div>
-
-          <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Dataset Schema &amp; Data Quality</h2>
-            </div>
-            <div class="table-wrapper" id="dataset-schema-table">
-              <p style="font-size: 13px; color: var(--text-muted); padding: 14px;">Upload a dataset to view column types, null counts, and sample values.</p>
-            </div>
-          </div>
-
-        </div>
-
-        <!-- 4. SQL Studio Sub-View -->
-        <div id="adv-subview-sql" class="adv-subview" style="display: none;">
-          
-          <div class="card" style="margin-bottom: 16px;">
-            <div class="card-header">
-              <h2 class="card-title">Read-Only SQL Studio</h2>
-              <button class="btn btn-primary btn-sm" onclick="executeCustomSql()">Run Query</button>
-            </div>
-            <textarea id="sql-editor" class="sql-textarea" rows="4">SELECT * FROM transactions LIMIT 20;</textarea>
-            
-            <div class="sql-preset-chips" id="sql-preset-chips" style="margin-top: 10px;">
-              <span style="font-size: 12px; color: var(--text-muted);">Presets:</span>
-              <button class="chip" onclick="setSqlPreset('SELECT * FROM transactions LIMIT 20;')">Preview Rows</button>
-              <button class="chip" onclick="setSqlPreset('SELECT COUNT(*) as total_rows FROM transactions;')">Row Count</button>
+              <div id="asyncJobStatus" class="job-status hidden mono"></div>
             </div>
           </div>
 
           <div class="card">
-            <div class="card-header">
-              <h2 class="card-title">Query Results</h2>
+            <div class="sec-tag-row">
+              <span class="sec-tag">H · ACTUAL RESULTS</span>
+              <a id="downloadReportLink" class="btn btn-sm hidden" download="AutoAnalytics_Report.md">Export Markdown Report</a>
             </div>
-            <div class="table-wrapper" id="sql-result-wrapper">
-              <div style="color: var(--text-muted); font-size: 13px; padding: 14px;">Click 'Run Query' to execute safe read-only SQL on the local SQLite database.</div>
+            <div id="secActualResults" class="results-body">
+              <div class="empty-note">Stage not executed yet. Configure parameters in Section E and click Execute Stage.</div>
+            </div>
+            <div id="stageChartsGrid" class="charts-grid hidden"></div>
+          </div>
+
+          <div class="card" id="secComparisonCard">
+            <div class="sec-tag">I · COMPARISON</div>
+            <div id="secComparison" class="results-body">
+              <div class="empty-note">Use "Compare Alternatives" or train multiple algorithms to populate side-by-side comparisons.</div>
             </div>
           </div>
 
+          <div class="card">
+            <div class="sec-tag">J · INTERPRETATION &amp; EVIDENCE BOUNDARIES</div>
+            <div id="secInterpretation" class="sec-body">—</div>
+          </div>
         </div>
-
       </section>
 
+      <!-- RIGHT PANEL: Persistent Context-Aware AI Analyst -->
+      <aside class="panel panel-right" aria-label="AI Analyst">
+        <div class="panel-head">
+          <div>
+            <div class="panel-title">Context-Aware AI Analyst</div>
+            <div class="panel-sub mono" id="assistantCtxMeta">Stage: — · Privacy: STRICT</div>
+          </div>
+        </div>
+
+        <div id="chatMessages" class="chat-messages">
+          <div class="msg msg-assistant">
+            <div class="msg-meta">ASSISTANT · READY</div>
+            <div class="msg-text">Upload a dataset and select any stage. Every explanation distinguishes <code>[Computed Result]</code>, <code>[AI Recommendation]</code>, and <code>[Hypothesis]</code>, and respects the active privacy tier.</div>
+          </div>
+        </div>
+
+        <form id="chatForm" class="chat-composer">
+          <textarea id="chatInput" rows="3" placeholder="Ask about active stage, model comparison, SHAP drivers, or request an action..."></textarea>
+          <div class="composer-foot">
+            <span class="muted mono" id="chatPrivacyTag">STRICT</span>
+            <button type="submit" id="chatSendBtn" class="btn btn-primary btn-sm">Send</button>
+          </div>
+        </form>
+      </aside>
     </main>
 
-    <!-- ── Slide-Out Drawer: Analysis Details ────────────────────── -->
-    <div class="drawer-backdrop" id="analysis-drawer-backdrop" onclick="closeAnalysisDrawer()"></div>
-    <div class="analysis-drawer" id="analysis-drawer">
-      <div class="drawer-header">
-        <div class="drawer-title">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="11" cy="11" r="8"/>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-          </svg>
-          <span>Analysis Execution Trace</span>
-        </div>
-        <button class="btn-close-drawer" onclick="closeAnalysisDrawer()" title="Close Drawer">✕</button>
-      </div>
-      
-      <div class="drawer-body">
-        <div class="drawer-summary">
-          <div class="meta-item">
-            <span class="meta-label">Task Intent</span>
-            <span class="meta-val" id="drawer-intent-tag">SQL Query</span>
+    <!-- MODE 2: InfiAgent-DABench Research Benchmark Mode -->
+    <main id="benchmarkView" class="bench-layout hidden">
+      <section class="bench-top card">
+        <div class="bench-head">
+          <div>
+            <div class="eyebrow mono">INFIAGENT-DABENCH · OFFICIAL DAEVAL PROTOCOL</div>
+            <h1 class="stage-heading">Comparative Benchmark &amp; Ablation Lab</h1>
           </div>
-          <div class="meta-item">
-            <span class="meta-label">Privacy Shield</span>
-            <span class="meta-val tag-success" id="drawer-privacy-tag">STRICT</span>
-          </div>
-          <div class="meta-item">
-            <span class="meta-label">Validation</span>
-            <span class="meta-val" id="drawer-validation-tag">GROUNDED</span>
+          <div class="bench-actions">
+            <button id="syncDaevalBtn" class="btn">Sync DAEval Dataset (GitHub)</button>
+            <button id="runBenchmarkBtn" class="btn btn-primary">Run Controlled Trial</button>
           </div>
         </div>
 
-        <div class="trace-checklist">
-          <div class="trace-item">
-            <div class="trace-icon" id="drawer-icon-task">✓</div>
-            <div class="trace-info">
-              <div class="trace-name">Task Understood</div>
-              <div class="trace-desc" id="drawer-task-desc">Query classified and mapped to analytics domain.</div>
-            </div>
-          </div>
-          <div class="trace-item">
-            <div class="trace-icon" id="drawer-icon-data">✓</div>
-            <div class="trace-info">
-              <div class="trace-name">Relevant Data Identified</div>
-              <div class="trace-desc" id="drawer-data-desc">Mapped to schema and privacy profile.</div>
-            </div>
-          </div>
-          <div class="trace-item">
-            <div class="trace-icon" id="drawer-icon-exec">✓</div>
-            <div class="trace-info">
-              <div class="trace-name">Analysis Executed</div>
-              <div class="trace-desc" id="drawer-exec-desc">Executed safely in isolated engine.</div>
-            </div>
-          </div>
-          <div class="trace-item">
-            <div class="trace-icon" id="drawer-icon-ev">✓</div>
-            <div class="trace-info">
-              <div class="trace-name">Evidence Collected &amp; Validated</div>
-              <div class="trace-desc" id="drawer-evidence-desc">Results extracted &amp; verified against dataset.</div>
-            </div>
-          </div>
+        <div class="bench-form-grid">
+          <label class="field">
+            <span>Baseline System</span>
+            <select id="benchBaseline" class="ctrl-select">
+              <option value="autoanalytics">Baseline C · AutoAnalytics Modular Agent</option>
+              <option value="react_tool">Baseline B · Tool-Using ReAct (Python)</option>
+              <option value="simple_llm">Baseline A · Simple LLM (Schema-Only)</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Question Subset Limit</span>
+            <input id="benchLimit" type="number" min="1" max="257" value="5" class="ctrl-input mono" />
+          </label>
+          <label class="field">
+            <span>Difficulty Filter</span>
+            <select id="benchLevel" class="ctrl-select">
+              <option value="">All Levels</option>
+              <option value="easy">Easy</option>
+              <option value="medium">Medium</option>
+              <option value="hard">Hard</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Run Label</span>
+            <input id="benchRunName" type="text" placeholder="e.g. trial_strict_n5" class="ctrl-input" />
+          </label>
         </div>
+        <div id="benchStatusBanner" class="muted mono" style="margin-top: 8px;"></div>
+      </section>
 
-        <div class="drawer-code-section" id="drawer-sql-container" style="display:none; margin-bottom:12px;">
-          <div class="section-label">Safe SQL Generated &amp; Executed:</div>
-          <pre class="sql-code-block"><code id="drawer-sql-code"></code></pre>
+      <section class="bench-grid">
+        <div class="card">
+          <div class="sec-tag">OFFICIAL DAEVAL METRICS (eval_closed_form.py)</div>
+          <div id="officialMetricsGrid" class="kpi-grid"></div>
         </div>
-
-        <div class="drawer-code-section" id="drawer-python-container" style="display:none; margin-bottom:12px;">
-          <div class="section-label">Sandboxed Python Generated &amp; Executed:</div>
-          <pre class="sql-code-block"><code id="drawer-python-code"></code></pre>
+        <div class="card">
+          <div class="sec-tag">AUTOANALYTICS SYSTEM &amp; EFFICIENCY METRICS (SEPARATED)</div>
+          <div id="systemMetricsGrid" class="kpi-grid"></div>
         </div>
+      </section>
 
-        <div class="drawer-code-section" id="drawer-telemetry-container" style="display:none;">
-          <div class="section-label">Execution &amp; Token Telemetry:</div>
-          <div id="drawer-telemetry-content" style="font-size:12px; color:var(--text-secondary);"></div>
+      <section class="card">
+        <div class="sec-tag-row">
+          <span class="sec-tag">BENCHMARK RUN HISTORY &amp; COMPARATIVE RESULTS</span>
+          <a id="exportBenchCsvLink" class="btn btn-sm hidden">Export Selected CSV</a>
         </div>
-      </div>
-    </div>
+        <div id="benchmarkRunsTable" class="table-wrap"></div>
+      </section>
 
+      <section class="card">
+        <div class="sec-tag">PER-QUESTION EVALUATION LOG &amp; FAILURE TAXONOMY</div>
+        <div id="benchmarkDetailLog" class="table-wrap"></div>
+      </section>
+    </main>
   </div>
 
-  <!-- Application Logic -->
-  <script src="app.js?v=3"></script>
+  <script src="app.js"></script>
 </body>
 </html>
