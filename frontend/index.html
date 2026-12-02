@@ -20,11 +20,6 @@
           <span class="brand-name">AutoAnalytics</span>
           <span class="brand-tag">LAB v0.5</span>
         </div>
-
-        <nav class="mode-tabs" aria-label="Primary Mode">
-          <button id="modeLabBtn" class="mode-tab active" data-mode="lab">Experimentation Lab</button>
-          <button id="modeBenchBtn" class="mode-tab" data-mode="benchmark">InfiAgent-DABench Benchmark</button>
-        </nav>
       </div>
 
       <div class="topbar-right">
@@ -195,75 +190,6 @@
           </div>
         </form>
       </aside>
-    </main>
-
-    <!-- MODE 2: InfiAgent-DABench Research Benchmark Mode -->
-    <main id="benchmarkView" class="bench-layout hidden">
-      <section class="bench-top card">
-        <div class="bench-head">
-          <div>
-            <div class="eyebrow mono">INFIAGENT-DABENCH · OFFICIAL DAEVAL PROTOCOL</div>
-            <h1 class="stage-heading">Comparative Benchmark &amp; Ablation Lab</h1>
-          </div>
-          <div class="bench-actions">
-            <button id="syncDaevalBtn" class="btn">Sync DAEval Dataset (GitHub)</button>
-            <button id="runBenchmarkBtn" class="btn btn-primary">Run Controlled Trial</button>
-          </div>
-        </div>
-
-        <div class="bench-form-grid">
-          <label class="field">
-            <span>Baseline System</span>
-            <select id="benchBaseline" class="ctrl-select">
-              <option value="autoanalytics">Baseline C · AutoAnalytics Modular Agent</option>
-              <option value="react_tool">Baseline B · Tool-Using ReAct (Python)</option>
-              <option value="simple_llm">Baseline A · Simple LLM (Schema-Only)</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Question Subset Limit</span>
-            <input id="benchLimit" type="number" min="1" max="257" value="5" class="ctrl-input mono" />
-          </label>
-          <label class="field">
-            <span>Difficulty Filter</span>
-            <select id="benchLevel" class="ctrl-select">
-              <option value="">All Levels</option>
-              <option value="easy">Easy</option>
-              <option value="medium">Medium</option>
-              <option value="hard">Hard</option>
-            </select>
-          </label>
-          <label class="field">
-            <span>Run Label</span>
-            <input id="benchRunName" type="text" placeholder="e.g. trial_strict_n5" class="ctrl-input" />
-          </label>
-        </div>
-        <div id="benchStatusBanner" class="muted mono" style="margin-top: 8px;"></div>
-      </section>
-
-      <section class="bench-grid">
-        <div class="card">
-          <div class="sec-tag">OFFICIAL DAEVAL METRICS (eval_closed_form.py)</div>
-          <div id="officialMetricsGrid" class="kpi-grid"></div>
-        </div>
-        <div class="card">
-          <div class="sec-tag">AUTOANALYTICS SYSTEM &amp; EFFICIENCY METRICS (SEPARATED)</div>
-          <div id="systemMetricsGrid" class="kpi-grid"></div>
-        </div>
-      </section>
-
-      <section class="card">
-        <div class="sec-tag-row">
-          <span class="sec-tag">BENCHMARK RUN HISTORY &amp; COMPARATIVE RESULTS</span>
-          <a id="exportBenchCsvLink" class="btn btn-sm hidden">Export Selected CSV</a>
-        </div>
-        <div id="benchmarkRunsTable" class="table-wrap"></div>
-      </section>
-
-      <section class="card">
-        <div class="sec-tag">PER-QUESTION EVALUATION LOG &amp; FAILURE TAXONOMY</div>
-        <div id="benchmarkDetailLog" class="table-wrap"></div>
-      </section>
     </main>
   </div>
 

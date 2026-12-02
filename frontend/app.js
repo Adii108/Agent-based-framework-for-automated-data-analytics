@@ -1,7 +1,6 @@
 /* AutoAnalytics Laboratory Frontend Controller */
 
 const state = {
-  mode: "lab",
   workspaces: [],
   workspaceId: null,
   workspace: null,
@@ -9,7 +8,6 @@ const state = {
   activeStageId: "dataset_upload",
   stagePayload: null,
   charts: [],
-  selectedBenchRunId: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -56,21 +54,6 @@ function addChartCanvas(title, chartConfig) {
   const ctx = box.querySelector("canvas").getContext("2d");
   const chart = new Chart(ctx, chartConfig);
   state.charts.push(chart);
-}
-
-// ── Mode Switching ───────────────────────────────────────────────
-
-function setMode(mode) {
-  state.mode = mode;
-  $("modeLabBtn").classList.toggle("active", mode === "lab");
-  $("modeBenchBtn").classList.toggle("active", mode === "benchmark");
-  $("labView").classList.toggle("hidden", mode !== "lab");
-  $("benchmarkView").classList.toggle("hidden", mode !== "benchmark");
-  $("workspaceControls").classList.toggle("hidden", mode !== "lab");
-  $("versionControlGroup").classList.toggle("hidden", mode !== "lab");
-  if (mode === "benchmark") {
-    loadBenchmarkRuns();
-  }
 }
 
 // ── Workspaces & Privacy ─────────────────────────────────────────
@@ -564,13 +547,123 @@ async function loadAssistantHistory() {
   renderChatMessages(res.messages || []);
 }
 
+function _formatInlineMarkdown(raw) {
+  let html = escapeHtml(raw);
+  // Highlight epistemic tags as readable pill badges
+  html = html.replace(
+    /(\*\*)?\[(Computed Result|Computed)\]\s*(\*\*)?/gi,
+    '<span class="etag etag-computed">Computed Result</span>'
+  );
+  html = html.replace(
+    /(\*\*)?\[AI Recommendation\]\s*(\*\*)?/gi,
+    '<span class="etag etag-rec">AI Recommendation</span>'
+  );
+  html = html.replace(
+    /(\*\*)?\[Hypothesis\]\s*(\*\*)?/gi,
+    '<span class="etag etag-hyp">Hypothesis</span>'
+  );
+  html = html.replace(
+    /(\*\*)?\[Unverified Suggestion\]\s*(\*\*)?/gi,
+    '<span class="etag etag-unv">Unverified</span>'
+  );
+  // Code spans, bold, and italics
+  html = html.replace(/`([^`]+)`/g, '<code class="inline-code">$1</code>');
+  html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  html = html.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+  return html;
+}
+
+function renderFormattedChat(content) {
+  const src = String(content || "").replace(/\r\n/g, "\n");
+  // Split out fenced code blocks first
+  const segments = src.split(/(```[\s\S]*?```)/g);
+  const out = [];
+
+  for (const seg of segments) {
+    if (seg.startsWith("```") && seg.endsWith("```")) {
+      const codeBody = seg.replace(/^```[a-zA-Z0-9_-]*\n?/, "").replace(/```$/, "");
+      out.push(`<pre class="chat-code">${escapeHtml(codeBody)}</pre>`);
+      continue;
+    }
+
+    const lines = seg.split("\n");
+    let inUl = false;
+    let inSubUl = false;
+    let inOl = false;
+
+    const closeLists = () => {
+      if (inSubUl) { out.push("</ul>"); inSubUl = false; }
+      if (inUl) { out.push("</ul>"); inUl = false; }
+      if (inOl) { out.push("</ol>"); inOl = false; }
+    };
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed) {
+        closeLists();
+        continue;
+      }
+
+      // Sub-bullet (e.g. "  * ..." or "    - ...")
+      const subMatch = line.match(/^\s{2,}[*-]\s+(.*)$/);
+      if (subMatch) {
+        if (inOl) { out.push("</ol>"); inOl = false; }
+        if (!inUl) { out.push('<ul class="chat-list">'); inUl = true; }
+        if (!inSubUl) { out.push('<ul class="chat-sublist">'); inSubUl = true; }
+        out.push(`<li>${_formatInlineMarkdown(subMatch[1])}</li>`);
+        continue;
+      }
+
+      // Top-level bullet
+      const ulMatch = trimmed.match(/^[*-]\s+(.*)$/);
+      if (ulMatch) {
+        if (inSubUl) { out.push("</ul>"); inSubUl = false; }
+        if (inOl) { out.push("</ol>"); inOl = false; }
+        if (!inUl) { out.push('<ul class="chat-list">'); inUl = true; }
+        out.push(`<li>${_formatInlineMarkdown(ulMatch[1])}</li>`);
+        continue;
+      }
+
+      // Numbered list
+      const olMatch = trimmed.match(/^\d+\.\s+(.*)$/);
+      if (olMatch) {
+        if (inSubUl) { out.push("</ul>"); inSubUl = false; }
+        if (inUl) { out.push("</ul>"); inUl = false; }
+        if (!inOl) { out.push('<ol class="chat-list">'); inOl = true; }
+        out.push(`<li>${_formatInlineMarkdown(olMatch[1])}</li>`);
+        continue;
+      }
+
+      closeLists();
+
+      // Markdown headings or standalone bold/tag section headers
+      const hMatch = trimmed.match(/^#{1,4}\s+(.*)$/);
+      if (hMatch) {
+        out.push(`<h4 class="chat-heading">${_formatInlineMarkdown(hMatch[1])}</h4>`);
+        continue;
+      }
+      if (/^\*\*[^*]+\*\*$/.test(trimmed)) {
+        out.push(`<h4 class="chat-heading">${_formatInlineMarkdown(trimmed.slice(2, -2))}</h4>`);
+        continue;
+      }
+
+      out.push(`<p>${_formatInlineMarkdown(trimmed)}</p>`);
+    }
+    closeLists();
+  }
+
+  return out.join("");
+}
+
 function renderChatMessages(msgs) {
   const box = $("chatMessages");
   if (msgs.length === 0) {
     box.innerHTML = `
       <div class="msg msg-assistant">
         <div class="msg-meta">ASSISTANT · READY</div>
-        <div class="msg-text">Workspace ready. Ask about active stage outputs, feature trade-offs, SHAP attributions, or ask me to run/compare a stage.</div>
+        <div class="msg-text">${renderFormattedChat(
+          "Workspace ready. Ask about active stage outputs, feature trade-offs, SHAP attributions, or ask me to run/compare a stage."
+        )}</div>
       </div>`;
     return;
   }
@@ -588,7 +681,7 @@ function renderChatMessages(msgs) {
       return `
         <div class="${cls}">
           <div class="msg-meta">${escapeHtml(m.role.toUpperCase())}${m.stage_context ? " · " + escapeHtml(m.stage_context) : ""}</div>
-          <div class="msg-text">${escapeHtml(m.content)}</div>
+          <div class="msg-text">${m.role === "user" ? escapeHtml(m.content) : renderFormattedChat(m.content)}</div>
           ${actionCard}
         </div>`;
     })
@@ -613,78 +706,9 @@ function renderChatMessages(msgs) {
   box.scrollTop = box.scrollHeight;
 }
 
-// ── Benchmark Mode ───────────────────────────────────────────────
-
-async function loadBenchmarkRuns() {
-  const res = await api("/api/benchmark/runs");
-  const runs = res.runs || [];
-  const tableEl = $("benchmarkRunsTable");
-  if (runs.length === 0) {
-    tableEl.innerHTML = `<div class="muted">No benchmark runs recorded yet. Sync DAEval and run a controlled trial above.</div>`;
-    return;
-  }
-  tableEl.innerHTML = renderSimpleTable(
-    runs.map((r) => ({
-      select: r.id,
-      run_name: r.run_name,
-      baseline: r.baseline_name,
-      privacy: r.privacy_mode,
-      questions: r.total_questions,
-      ABQ: r.metrics?.official_daeval?.ABQ ?? "—",
-      PASQ: r.metrics?.official_daeval?.PASQ ?? "—",
-      UASQ: r.metrics?.official_daeval?.UASQ ?? "—",
-      Exec_Rate: r.metrics?.system_metrics?.execution_success_rate ?? "—",
-      Avg_Latency_s: r.metrics?.system_metrics?.avg_latency_sec ?? "—",
-    }))
-  );
-  // Make rows clickable to inspect run detail
-  tableEl.querySelectorAll("tbody tr").forEach((tr, i) => {
-    tr.style.cursor = "pointer";
-    tr.addEventListener("click", () => loadBenchmarkDetail(runs[i].id));
-  });
-  await loadBenchmarkDetail(state.selectedBenchRunId || runs[0].id);
-}
-
-async function loadBenchmarkDetail(runId) {
-  state.selectedBenchRunId = runId;
-  const run = await api(`/api/benchmark/runs/${runId}`);
-  const off = run.metrics?.official_daeval || {};
-  const sys = run.metrics?.system_metrics || {};
-
-  $("officialMetricsGrid").innerHTML = `
-    <div class="kpi-box"><div class="kpi-label">ABQ</div><div class="kpi-val">${((off.ABQ || 0) * 100).toFixed(2)}%</div></div>
-    <div class="kpi-box"><div class="kpi-label">PASQ</div><div class="kpi-val">${((off.PASQ || 0) * 100).toFixed(2)}%</div></div>
-    <div class="kpi-box"><div class="kpi-label">UASQ</div><div class="kpi-val">${((off.UASQ || 0) * 100).toFixed(2)}%</div></div>
-    <div class="kpi-box"><div class="kpi-label">&ge;2 Concepts ABQ</div><div class="kpi-val">${((off.ge_2_concepts_abq || 0) * 100).toFixed(2)}%</div></div>`;
-
-  $("systemMetricsGrid").innerHTML = `
-    <div class="kpi-box"><div class="kpi-label">Execution Success</div><div class="kpi-val">${((sys.execution_success_rate || 0) * 100).toFixed(1)}%</div></div>
-    <div class="kpi-box"><div class="kpi-label">Evidence Grounded</div><div class="kpi-val">${((sys.evidence_grounding_rate || 0) * 100).toFixed(1)}%</div></div>
-    <div class="kpi-box"><div class="kpi-label">Avg Latency</div><div class="kpi-val">${sys.avg_latency_sec ?? 0}s</div></div>
-    <div class="kpi-box"><div class="kpi-label">Total Tokens</div><div class="kpi-val">${sys.total_tokens ?? 0}</div></div>`;
-
-  const csvLink = $("exportBenchCsvLink");
-  csvLink.classList.remove("hidden");
-  csvLink.href = `/api/benchmark/runs/${runId}/export?fmt=csv`;
-
-  const rows = (run.results || []).map((r) => ({
-    id: r.id,
-    file: r.file_name,
-    level: r.level,
-    abq: r.is_exact_abq,
-    failure: r.failure_category || "ok",
-    latency_s: r.latency_sec,
-    extracted: JSON.stringify(r.extracted),
-    expected: JSON.stringify(r.expected_answers),
-  }));
-  $("benchmarkDetailLog").innerHTML = renderSimpleTable(rows);
-}
-
 // ── Event Binding ────────────────────────────────────────────────
 
 window.addEventListener("DOMContentLoaded", async () => {
-  $("modeLabBtn").addEventListener("click", () => setMode("lab"));
-  $("modeBenchBtn").addEventListener("click", () => setMode("benchmark"));
 
   $("newWorkspaceBtn").addEventListener("click", async () => {
     const name = prompt("Workspace name:", `Experiment ${state.workspaces.length + 1}`);
@@ -777,12 +801,26 @@ window.addEventListener("DOMContentLoaded", async () => {
     await inspectActiveStage();
   });
 
+  $("chatInput").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      $("chatForm").requestSubmit();
+    }
+  });
+
   $("chatForm").addEventListener("submit", async (e) => {
     e.preventDefault();
     const msg = $("chatInput").value.trim();
     if (!msg || !state.workspaceId) return;
     $("chatInput").value = "";
     $("chatSendBtn").disabled = true;
+    const box = $("chatMessages");
+    box.insertAdjacentHTML(
+      "beforeend",
+      `<div class="msg msg-user"><div class="msg-meta">USER</div><div class="msg-text">${escapeHtml(msg)}</div></div>`
+      + `<div class="msg msg-assistant" id="chatThinkingMsg"><div class="msg-meta">ASSISTANT</div><div class="msg-text muted">Analyzing workspace context...</div></div>`
+    );
+    box.scrollTop = box.scrollHeight;
     try {
       await api(`/api/workspaces/${state.workspaceId}/assistant/chat`, {
         method: "POST",
@@ -791,48 +829,10 @@ window.addEventListener("DOMContentLoaded", async () => {
       });
       await loadAssistantHistory();
     } catch (err) {
+      $("chatThinkingMsg")?.remove();
       alert(`Assistant error: ${err.message}`);
     } finally {
       $("chatSendBtn").disabled = false;
-    }
-  });
-
-  $("syncDaevalBtn").addEventListener("click", async () => {
-    $("benchStatusBanner").textContent = "Syncing InfiAgent-DABench metadata and CSV tables from GitHub...";
-    try {
-      const res = await api("/api/benchmark/daeval/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ max_tables: 30, force: false }),
-      });
-      $("benchStatusBanner").textContent = `Synced ${res.total_questions} questions and ${res.tables_synced} tables.`;
-    } catch (err) {
-      $("benchStatusBanner").textContent = `Sync error: ${err.message}`;
-    }
-  });
-
-  $("runBenchmarkBtn").addEventListener("click", async () => {
-    $("runBenchmarkBtn").disabled = true;
-    $("benchStatusBanner").textContent = "Executing benchmark trial...";
-    try {
-      const res = await api("/api/benchmark/run", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          baseline_name: $("benchBaseline").value,
-          limit: parseInt($("benchLimit").value, 10) || 5,
-          level: $("benchLevel").value || null,
-          run_name: $("benchRunName").value.trim(),
-          privacy_mode: state.workspace?.privacy_mode || "STRICT",
-        }),
-      });
-      state.selectedBenchRunId = res.id;
-      $("benchStatusBanner").textContent = `Completed run ${res.id} (${res.total_questions} questions).`;
-      await loadBenchmarkRuns();
-    } catch (err) {
-      $("benchStatusBanner").textContent = `Run error: ${err.message}`;
-    } finally {
-      $("runBenchmarkBtn").disabled = false;
     }
   });
 
