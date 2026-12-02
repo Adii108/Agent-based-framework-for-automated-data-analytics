@@ -599,6 +599,13 @@ async def get_db_schema(conversation_id: str | None = Query(default=None)):
     return get_schema(db_path)
 
 
+# ── Platform Interactive Lab Router ───────────────────────────────
+
+from backend.platform_api import platform_router
+
+app.include_router(platform_router)
+
+
 # ── Static Frontend Mounting ──────────────────────────────────────
 
 frontend_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
