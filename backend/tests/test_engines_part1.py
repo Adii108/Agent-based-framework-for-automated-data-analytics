@@ -89,3 +89,66 @@ def test_dataset_manager_and_understanding_on_sample_datasets(monkeypatch):
         u2 = analyze_dataset_understanding(df_housing, ing2["profile"], privacy_mode="STANDARD", use_llm=False)
         assert any(t["task_type"] == "regression" for t in u2["signals"]["candidate_tasks"])
         assert any(c["column"] == "price_usd" for c in u2["signals"]["regression_targets"])
+
+
+def test_preprocessing_eda_and_feature_engineering_engines(monkeypatch):
+    from backend.engines.eda_engine import compare_eda_stage, run_eda_stage
+    from backend.engines.feature_engine import compare_feature_stage, run_feature_engineering_stage
+    from backend.engines.preprocessing_engine import compare_preprocessing_stage, run_preprocessing_stage
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        monkeypatch.setattr("backend.engines.dataset_manager.DATASETS_ROOT", os.path.join(tmpdir, "datasets"))
+        store = PlatformStore(os.path.join(tmpdir, "test_prep.db"))
+        ws = store.create_workspace(name="Prep EDA Feature Test")
+
+        df = pd.DataFrame(
+            {
+                "order_date": ["2025-01-01", "2025-01-02", "2025-01-02", "2025-01-03", "2025-01-04", "2025-01-05"] * 5,
+                "region": ["North", "South", "South", "East", "West", None] * 5,
+                "spend": [100.0, 250.0, 250.0, None, 5000.0, 140.0] * 5,
+                "units": [1, 2, 2, 3, 50, 2] * 5,
+                "target": [10.0, 22.0, 22.0, 30.0, 120.0, 15.0] * 5,
+            }
+        )
+        raw_csv = os.path.join(tmpdir, "raw.csv")
+        df.to_csv(raw_csv, index=False)
+        ing = ingest_uploaded_dataset(store, ws["id"], filename="raw.csv", source_path=raw_csv)
+        store.update_workspace(ws["id"], task_type="regression", target_column="target")
+
+        # 1. Preprocessing creates v2 without mutating v1_raw
+        prep_res = run_preprocessing_stage(
+            ws["id"],
+            {"missing_strategy": "median", "duplicate_strategy": "keep_first", "outlier_strategy": "iqr_clip"},
+            store,
+        )
+        assert prep_res["status"] == "completed"
+        versions = store.list_dataset_versions(ws["id"])
+        assert len(versions) == 2
+        assert versions[0]["row_count"] == 30  # v1_raw untouched
+        assert versions[1]["row_count"] < 30   # duplicates removed in v2
+
+        # Side-by-side preprocessing comparison
+        cmp_prep = compare_preprocessing_stage(ws["id"], [], store)
+        assert len(cmp_prep["rows"]) == 3
+
+        # 2. Interactive EDA + Pearson vs Spearman compare
+        eda_res = run_eda_stage(ws["id"], {"primary_column": "spend", "group_by": "region"}, store)
+        assert eda_res["outputs"]["actual_results"]["univariate"]["kind"] == "histogram"
+        assert len(eda_res["outputs"]["actual_results"]["groupby_table"]) >= 2
+        cmp_eda = compare_eda_stage(ws["id"], [], store)
+        assert "pearson_top_pairs" in cmp_eda and "spearman_top_pairs" in cmp_eda
+
+        # 3. Feature Engineering creates v3 with calendar + log1p features + mutual info ranking
+        feat_res = run_feature_engineering_stage(
+            ws["id"],
+            {"extract_date_parts": True, "log_transform_skewed": True, "selection_method": "none"},
+            store,
+        )
+        assert feat_res["status"] == "completed"
+        ar = feat_res["outputs"]["actual_results"]
+        assert "order_date_month" in ar["added_columns"]
+        assert len(ar["mutual_info_ranking"]) >= 2
+        assert len(store.list_dataset_versions(ws["id"])) == 3
+
+        cmp_feat = compare_feature_stage(ws["id"], [], store)
+        assert len(cmp_feat["rows"]) == 3
