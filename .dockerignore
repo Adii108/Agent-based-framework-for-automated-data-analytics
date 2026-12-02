@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.git/
+.github/
+.env
+*.env
+.dist/
+data/uploads/
+data/analytics*.db
+data/test_analytics.db
+data/analytical_memory.json
+report.md
+report.html
+report.pdf

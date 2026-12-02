@@ -1,12 +1,82 @@
 """Evidence-Grounded Reporting Agent for AutoAnalytics.
 
 Synthesizes structured FinalReport objects and markdown answers strictly grounded
-in validated evidence. Distinguishes computed factual findings from strategic
-interpretation and notes methodology, limitations, and traceability.
+in validated evidence and verified execution outputs.
 """
 
+import json
 from typing import Any
-from backend.state import FinalReport, EvidenceItem, EvidenceValidation, AnalyticalPlan, TaskSpecification, AutoAnalyticsState
+
+from langchain_core.messages import HumanMessage, SystemMessage
+
+from backend.agents.evidence_validator import verify_narrative_numbers
+from backend.config import GROQ_API_KEY
+from backend.llm import invoke_llm
+from backend.state import (
+    AnalyticalPlan,
+    AutoAnalyticsState,
+    EvidenceItem,
+    EvidenceValidation,
+    ExecutionRecord,
+    FinalReport,
+    TaskSpecification,
+)
+
+
+SYNTHESIS_SYSTEM_PROMPT = """You are an Evidence-Grounded Data Analytics Reporter.
+Write a concise, direct, factual answer to the user's question based STRICTLY on the computed results below.
+
+Rules:
+1. ONLY quote numbers, categories, and findings present in the computed outputs below. Never invent or round arbitrarily beyond clear formatting.
+2. Do NOT claim causation unless a causal test was explicitly performed; state associations carefully.
+3. Keep the answer clear, well-structured, and directly responsive to the user's question."""
+
+
+def _synthesize_llm_answer(
+    task_spec: TaskSpecification,
+    evidence: list[EvidenceItem],
+    execution_history: list[ExecutionRecord] | None,
+) -> str | None:
+    """Use Groq LLM to synthesize a direct answer grounded in execution outputs."""
+    if not GROQ_API_KEY or not (evidence or execution_history):
+        return None
+
+    exec_outputs = [
+        {
+            "step_id": r.get("step_id"),
+            "stdout": r.get("stdout", "")[:800],
+            "return_value": r.get("return_value"),
+        }
+        for r in (execution_history or [])
+        if r.get("success")
+    ]
+    payload = {
+        "question": task_spec.get("user_goal", ""),
+        "evidence_claims": [
+            {"metric": e.get("metric_name"), "value": e.get("metric_value"), "claim": e.get("claim")}
+            for e in evidence[:12]
+        ],
+        "execution_outputs": exec_outputs[-3:],
+    }
+    try:
+        answer = invoke_llm(
+            [
+                SystemMessage(content=SYNTHESIS_SYSTEM_PROMPT),
+                HumanMessage(content=f"Synthesize direct answer from:\n{json.dumps(payload, default=str)[:4000]}"),
+            ],
+            temperature=0.1,
+            max_tokens=700,
+        )
+        num_check = verify_narrative_numbers(answer, evidence, execution_history)
+        if not num_check["grounded"] and num_check["unverified_numbers"]:
+            answer += (
+                "\n\n*(Verification note: numerical check flagged unverified tokens "
+                + ", ".join(num_check["unverified_numbers"][:5])
+                + "; refer to the verified evidence table below.)*"
+            )
+        return answer
+    except Exception:
+        return None
 
 
 def generate_final_report(
@@ -14,18 +84,18 @@ def generate_final_report(
     plan: AnalyticalPlan,
     evidence: list[EvidenceItem],
     evidence_validation: EvidenceValidation,
+    execution_history: list[ExecutionRecord] | None = None,
+    use_llm: bool = False,
 ) -> FinalReport:
     """Generate a structured, evidence-grounded final analytical report."""
     goal = task_spec.get("user_goal", "Analytical Query")
     task_type = task_spec.get("task_type", "descriptive")
     val_status = evidence_validation.get("status", "VALID")
-    
-    # 1. Key Findings extracted directly from verified evidence
+
     key_findings = [item.get("claim", "") for item in evidence if item.get("claim")]
     if not key_findings:
         key_findings = ["Analysis completed; no empirical anomalies or strong signals detected."]
 
-    # 2. Evidence Table
     evidence_table = []
     for item in evidence:
         evidence_table.append({
@@ -36,26 +106,26 @@ def generate_final_report(
             "code_ref": item.get("code_reference", "")[:60],
         })
 
-    # 3. Direct Answer Synthesis
-    if task_type == "forecasting":
-        fc_items = [e for e in evidence if "forecast" in e.get("metric_name", "")]
-        if fc_items:
-            direct_ans = fc_items[0]["claim"]
-        else:
-            direct_ans = f"Completed time-series forecasting for '{goal}'."
-    elif task_type in ("predictive", "classification"):
-        churn_items = [e for e in evidence if "churn" in e.get("metric_name", "")]
-        if churn_items:
-            direct_ans = churn_items[0]["claim"]
-        else:
-            direct_ans = f"Completed predictive classification for '{goal}'."
-    else:
-        direct_ans = f"Completed analytical investigation for '{goal}'. Primary findings are detailed below."
+    direct_ans = None
+    if use_llm:
+        direct_ans = _synthesize_llm_answer(task_spec, evidence, execution_history)
 
-    # 4. Methodological Summary
+    if not direct_ans:
+        if task_type == "forecasting":
+            fc_items = [e for e in evidence if "forecast" in e.get("metric_name", "")]
+            direct_ans = fc_items[0]["claim"] if fc_items else f"Completed time-series forecasting for '{goal}'."
+        elif task_type in ("predictive", "classification"):
+            churn_items = [e for e in evidence if "churn" in e.get("metric_name", "")]
+            direct_ans = churn_items[0]["claim"] if churn_items else f"Completed predictive classification for '{goal}'."
+        else:
+            direct_ans = (
+                evidence[0]["claim"]
+                if evidence and len(evidence) == 1
+                else f"Completed analytical investigation for '{goal}'. Primary findings are detailed below."
+            )
+
     methodology = plan.get("strategy", "Multi-step analytical synthesis using sandboxed Pandas and statistical modeling.")
 
-    # 5. Limitations & Caveats
     limitations = [
         "Analysis is bounded by the historical timeframe and data quality of the uploaded dataset.",
         "Observational relationships indicate statistical associations rather than proven causal mechanisms.",
@@ -63,7 +133,6 @@ def generate_final_report(
     if val_status == "INSUFFICIENT":
         limitations.append("Warning: Some requested analytical dimensions lacked complete empirical data.")
 
-    # 6. Strategic Recommendations
     recommendations = []
     if task_type in ("predictive", "classification"):
         recommendations.append("Deploy targeted re-engagement campaigns for customers in the top predicted churn decile.")
@@ -72,9 +141,8 @@ def generate_final_report(
         recommendations.append("Align inventory and procurement schedules to support projected demand trajectory.")
         recommendations.append("Monitor high-variance categories to prevent stockouts during peak forecast intervals.")
     else:
-        recommendations.append("Focus operational resources on dominant revenue-generating categories and regions.")
+        recommendations.append("Review the top computed segments and metrics in the evidence table to prioritize actions.")
 
-    # 7. Traceability Summary
     traceability = {
         "steps_planned": len(plan.get("steps", [])),
         "evidence_items_count": len(evidence),
@@ -96,8 +164,7 @@ def generate_final_report(
 
 def format_report_to_markdown(report: FinalReport) -> str:
     """Format FinalReport into rich, GitHub-flavored markdown."""
-    md_lines = []
-    md_lines.append(f"### Direct Answer\n{report['direct_answer']}\n")
+    md_lines = [f"### Direct Answer\n{report['direct_answer']}\n"]
 
     md_lines.append("### Key Findings (Evidence-Grounded)")
     for f in report["key_findings"]:
@@ -108,8 +175,10 @@ def format_report_to_markdown(report: FinalReport) -> str:
         md_lines.append("### Traceable Evidence Table")
         md_lines.append("| Metric | Computed Value | Confidence | Step | Source Code Ref |")
         md_lines.append("|---|---|---|---|---|")
-        for row in report["evidence_table"]:
-            md_lines.append(f"| `{row['metric']}` | {row['value']} | {row['confidence']} | Step {row['step_id']} | `{row['code_ref']}` |")
+        for row in report["evidence_table"][:15]:
+            md_lines.append(
+                f"| `{row['metric']}` | {row['value']} | {row['confidence']} | Step {row['step_id']} | `{row['code_ref']}` |"
+            )
         md_lines.append("")
 
     md_lines.append(f"### Methodology\n{report['methodology_summary']}\n")
@@ -126,7 +195,9 @@ def format_report_to_markdown(report: FinalReport) -> str:
             md_lines.append(f"- *Note*: {lim}")
         md_lines.append("")
 
-    md_lines.append(f"> **Validation Status**: `{report['evidence_status']}` | **Empirically Grounded**: `{report['traceability_summary']['is_grounded']}`")
+    md_lines.append(
+        f"> **Validation Status**: `{report['evidence_status']}` | **Empirically Grounded**: `{report['traceability_summary']['is_grounded']}`"
+    )
 
     return "\n".join(md_lines)
 
@@ -155,8 +226,16 @@ def reporting_node(state: AutoAnalyticsState) -> dict[str, Any]:
         "missing_evidence": [],
         "suggested_replanning_goals": [],
     }
+    history = state.get("execution_history") or []
 
-    report = generate_final_report(task_spec, plan, evidence, evidence_val)
+    report = generate_final_report(
+        task_spec,
+        plan,
+        evidence,
+        evidence_val,
+        execution_history=history,
+        use_llm=True,
+    )
     markdown_response = format_report_to_markdown(report)
 
     trace_entry = {

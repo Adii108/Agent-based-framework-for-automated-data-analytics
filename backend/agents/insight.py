@@ -1,10 +1,8 @@
 """Insight agent — generates business insights from actual computed data."""
 
-from langchain_groq import ChatGroq
 from langchain_core.prompts import ChatPromptTemplate
-from langchain_core.output_parsers import StrOutputParser
 
-from backend.config import GROQ_API_KEY, GROQ_MODEL
+from backend.llm import invoke_llm
 
 
 INSIGHT_PROMPT = ChatPromptTemplate.from_messages([
@@ -66,6 +64,18 @@ def _format_eda_summary(eda_results: dict) -> str:
         parts.append("Monthly Revenue Trend:")
         for month, rev in biz["monthly_revenue"].items():
             parts.append(f"  {month}: Rs.{rev:,.2f}")
+
+    if not parts:
+        stats = eda_results.get("statistics", {})
+        for col, st in list(stats.items())[:6]:
+            parts.append(
+                f"{col}: mean={st.get('mean')}, median={st.get('median')}, min={st.get('min')}, max={st.get('max')}"
+            )
+        col_sums = eda_results.get("column_summaries", {})
+        for col, cs in list(col_sums.items())[:6]:
+            if cs.get("type") == "categorical" and cs.get("top_values"):
+                top_str = ", ".join(f"{k} ({v})" for k, v in list(cs["top_values"].items())[:3])
+                parts.append(f"{col} top values: {top_str}")
 
     return "\n".join(parts) if parts else "No business metrics available."
 
@@ -144,24 +154,20 @@ def generate_insights(
     Returns:
         {"insights": str, "data_sources": [...]}
     """
-    llm = ChatGroq(
-        api_key=GROQ_API_KEY,
-        model_name=GROQ_MODEL,
-        temperature=0.2,
-        max_tokens=1500,
-    )
-
-    chain = INSIGHT_PROMPT | llm | StrOutputParser()
-
     eda_text = _format_eda_summary(eda_results)
     pred_text = _format_prediction_summary(prediction_results or {})
     xai_text = _format_xai_summary(xai_results or {})
 
-    insights = chain.invoke({
-        "eda_summary": eda_text,
-        "prediction_summary": pred_text,
-        "xai_summary": xai_text,
-    })
+    insights = invoke_llm(
+        INSIGHT_PROMPT,
+        {
+            "eda_summary": eda_text,
+            "prediction_summary": pred_text,
+            "xai_summary": xai_text,
+        },
+        temperature=0.2,
+        max_tokens=500,
+    )
 
     # Track which data sources were used
     sources = ["eda_results"]

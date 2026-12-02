@@ -253,6 +253,8 @@ class AutoAnalyticsState(TypedDict, total=False):
 
     # 4. Code & Execution Sandbox
     current_code: str
+    step_index: int
+    code_retry_count: int
     execution_history: list[ExecutionRecord]
     current_execution: ExecutionRecord
     execution_error: str | None

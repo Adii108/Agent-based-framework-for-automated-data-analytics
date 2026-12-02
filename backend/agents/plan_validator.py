@@ -101,17 +101,23 @@ def validate_analytical_plan(
             affected_steps.append(s_id)
             suggested_corrections.append(f"Use one of supported operations: {sorted(list(SUPPORTED_OPERATIONS))}")
 
-        # Check column existence
+        # Check column existence (downstream dependent steps may also reference derived metric names)
         if available_cols and req_data:
             missing_cols = []
+            has_deps = bool(s.get("depends_on"))
             for col in req_data:
                 col_str = str(col).lower()
-                if (col not in available_cols and 
-                    col_str not in {c.lower() for c in available_cols} and 
-                    col not in dynamically_created_cols):
-                    # Check if it's a generic reference like 'dataset' or 'target'
+                if (
+                    col not in available_cols
+                    and col_str not in {c.lower() for c in available_cols}
+                    and col not in dynamically_created_cols
+                ):
                     if col_str not in {"dataset", "features", "target", "all", "table"}:
-                        missing_cols.append(col)
+                        # Downstream dependent steps (depends_on non-empty) or summary steps
+                        # may name derived artifacts from earlier steps; only enforce strict
+                        # raw column checks on root steps or non-summary steps without deps.
+                        if not has_deps and op != "summary":
+                            missing_cols.append(col)
 
             if missing_cols:
                 reasons.append(f"Step {s_id} requests columns {missing_cols} not present in dataset schema.")

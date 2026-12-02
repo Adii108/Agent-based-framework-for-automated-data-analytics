@@ -6,12 +6,11 @@ expected analytical outputs, and dependency graphs.
 """
 
 import json
-import re
 from typing import Any
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_groq import ChatGroq
 
-from backend.config import GROQ_API_KEY, GROQ_MODEL
+from backend.config import GROQ_API_KEY
+from backend.llm import invoke_llm, parse_json_response
 from backend.state import AnalyticalPlan, TaskSpecification, DataProfile, AutoAnalyticsState
 
 
@@ -40,7 +39,7 @@ Return ONLY a valid JSON object strictly matching this schema:
       "id": 1,
       "objective": "Specific goal for this step",
       "operation": "aggregate" | "filter" | "correlation" | "statistical_test" | "time_series_forecast" | "feature_engineering" | "classification" | "regression" | "explainability" | "summary",
-      "required_data": ["col1", "col2"],
+      "required_data": ["exact_raw_column_name_from_available_columns"],
       "expected_output": "description of computed metric, table, or model output",
       "depends_on": []
     }
@@ -48,7 +47,10 @@ Return ONLY a valid JSON object strictly matching this schema:
   "assumptions": ["assumption1", "assumption2"],
   "validation_criteria": ["criterion1", "criterion2"]
 }
-"""
+Rules:
+- Keep plans concise (1-2 steps for simple queries, 2-3 steps for complex multi-step workflows).
+- Every item in `required_data` MUST be an exact raw column name from `available_columns` (never invent derived output names like `total_revenue` or `percentage` in `required_data`).
+- Only use `classification` or `feature_engineering` when the task explicitly asks for ML/prediction/churn; use `aggregate`, `filter`, `correlation`, `statistical_test`, or `summary` for descriptive/analytical queries."""
 
 
 def _generate_template_plan(task_spec: TaskSpecification, profile: DataProfile) -> AnalyticalPlan:
@@ -203,15 +205,9 @@ def generate_analytical_plan(
     """Generate a multi-step analytical plan matching the task and data context."""
     if GROQ_API_KEY:
         try:
-            llm = ChatGroq(
-                api_key=GROQ_API_KEY,
-                model=GROQ_MODEL,
-                temperature=0.0,
-                max_tokens=800,
-            )
             cols_summary = {
                 k: {"type": v.get("semantic_type"), "stats": v.get("stats")}
-                for k, v in list(data_context.get("columns", {}).items())[:15]
+                for k, v in list(data_context.get("columns", {}).items())[:25]
             }
             prompt_payload = {
                 "task_spec": task_spec,
@@ -219,18 +215,16 @@ def generate_analytical_plan(
                 "relationships": data_context.get("relationships", []),
                 "memory_guidance": memory_context.get("relevant_heuristics", []) if memory_context else [],
             }
-            
-            response = llm.invoke([
-                SystemMessage(content=PLANNER_SYSTEM_PROMPT),
-                HumanMessage(content=f"Generate Analytical Plan for:\n{json.dumps(prompt_payload, indent=2)}"),
-            ])
-            
-            content = response.content.strip()
-            if content.startswith("```"):
-                content = re.sub(r"^```(?:json)?\n?", "", content)
-                content = re.sub(r"\n?```$", "", content)
-                
-            parsed = json.loads(content)
+
+            content = invoke_llm(
+                [
+                    SystemMessage(content=PLANNER_SYSTEM_PROMPT),
+                    HumanMessage(content=f"Generate Analytical Plan for:\n{json.dumps(prompt_payload, indent=2)}"),
+                ],
+                temperature=0.0,
+                max_tokens=800,
+            )
+            parsed = parse_json_response(content)
             steps = []
             for s in parsed.get("steps", []):
                 steps.append({

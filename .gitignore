@@ -20,9 +20,12 @@ env/
 
 # Data files (large, generated)
 data/uploads/
-data/analytics.db
-data/test_analytics.db
+data/analytics*.db
+data/test_analytics*.db
+data/experiments/
+data/datasets/
 data/analytical_memory.json
+eval_outputs/
 
 # Keep sample data in repo
 !data/sample_ecommerce.csv

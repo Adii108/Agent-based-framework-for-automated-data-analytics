@@ -5,13 +5,12 @@ without immediately generating executable code. Detects intent, entities,
 metrics, constraints, expected output formats, and ambiguities.
 """
 
-import json
 import re
 from typing import Any
 from langchain_core.messages import SystemMessage, HumanMessage
-from langchain_groq import ChatGroq
 
-from backend.config import GROQ_API_KEY, GROQ_MODEL
+from backend.config import GROQ_API_KEY
+from backend.llm import invoke_llm, parse_json_response
 from backend.state import TaskSpecification, TaskType, AutoAnalyticsState
 
 
@@ -122,30 +121,22 @@ def understand_task(user_query: str, data_context: dict[str, Any] | None = None)
     # Attempt LLM-based structured extraction
     if GROQ_API_KEY:
         try:
-            llm = ChatGroq(
-                api_key=GROQ_API_KEY,
-                model=GROQ_MODEL,
-                temperature=0.0,
-                max_tokens=600,
-            )
             context_hint = ""
             if data_context:
                 cols = list(data_context.get("columns", {}).keys()) if "columns" in data_context else []
                 if cols:
-                    context_hint = f"\nAvailable dataset columns: {cols[:20]}"
+                    context_hint = f"\nAvailable dataset columns: {cols[:25]}"
 
             prompt_text = f"User Request: {user_query}{context_hint}"
-            response = llm.invoke([
-                SystemMessage(content=TASK_UNDERSTANDING_SYSTEM_PROMPT),
-                HumanMessage(content=prompt_text),
-            ])
-
-            content = response.content.strip()
-            if content.startswith("```"):
-                content = re.sub(r"^```(?:json)?\n?", "", content)
-                content = re.sub(r"\n?```$", "", content)
-            
-            parsed = json.loads(content)
+            content = invoke_llm(
+                [
+                    SystemMessage(content=TASK_UNDERSTANDING_SYSTEM_PROMPT),
+                    HumanMessage(content=prompt_text),
+                ],
+                temperature=0.0,
+                max_tokens=600,
+            )
+            parsed = parse_json_response(content)
             return {
                 "user_goal": parsed.get("user_goal", user_query),
                 "analytical_question": parsed.get("analytical_question", user_query),

@@ -1,13 +1,98 @@
 """Evidence Validator Agent for AutoAnalytics.
 
 Performs secondary empirical verification:
-Checks whether computed evidence items mathematically and logically substantiate
-the target conclusions, flagging causal overreach, numerical contradictions,
-missing metrics, and question-evidence discrepancies.
+- Validates EvidenceItems (non-null values, causal overreach, confidence bounds, metric coverage)
+- Cross-checks numerical tokens in synthesized LLM narratives against computed metrics
 """
 
+import re
 from typing import Any
-from backend.state import EvidenceItem, EvidenceValidation, TaskSpecification, AnalyticalPlan, AutoAnalyticsState
+
+from backend.state import (
+    AnalyticalPlan,
+    AutoAnalyticsState,
+    EvidenceItem,
+    EvidenceValidation,
+    ExecutionRecord,
+    TaskSpecification,
+)
+
+
+def _collect_numeric_pool(
+    evidence: list[EvidenceItem], execution_history: list[ExecutionRecord] | None = None
+) -> list[float]:
+    """Flatten all numeric values computed in evidence and execution history."""
+    nums: list[float] = []
+
+    def _walk(val: Any):
+        if isinstance(val, bool):
+            return
+        if isinstance(val, (int, float)):
+            f = float(val)
+            nums.append(f)
+            # Also include percentage equivalents (e.g., 0.4615 <-> 46.15)
+            if 0.0 <= abs(f) <= 1.0:
+                nums.append(f * 100.0)
+        elif isinstance(val, dict):
+            for v in val.values():
+                _walk(v)
+        elif isinstance(val, (list, tuple)):
+            for v in val:
+                _walk(v)
+
+    for item in evidence:
+        _walk(item.get("metric_value"))
+        if item.get("statistical_support"):
+            _walk(item["statistical_support"])
+
+    for rec in execution_history or []:
+        if rec.get("success"):
+            _walk(rec.get("return_value"))
+            _walk(rec.get("extracted_metrics"))
+
+    return nums
+
+
+def verify_narrative_numbers(
+    narrative_text: str,
+    evidence: list[EvidenceItem],
+    execution_history: list[ExecutionRecord] | None = None,
+    rel_tol: float = 0.02,
+) -> dict[str, Any]:
+    """Check whether numeric claims in an LLM narrative appear in computed outputs."""
+    if not narrative_text:
+        return {"grounded": True, "checked": 0, "unverified_numbers": []}
+
+    pool = _collect_numeric_pool(evidence, execution_history)
+    # Strip markdown step/list prefixes and years (e.g. "Step 1", "1.", "2025")
+    cleaned = re.sub(r"\bStep\s+\d+\b", "", narrative_text, flags=re.IGNORECASE)
+    cleaned = re.sub(r"(?m)^\s*\d+[\.\)]\s+", "", cleaned)
+    raw_tokens = re.findall(r"(?<![A-Za-z_])[-+]?\d[\d,]*\.?\d*%?", cleaned)
+
+    unverified: list[str] = []
+    checked = 0
+    for tok in raw_tokens:
+        num_str = tok.replace(",", "").rstrip("%")
+        try:
+            val = float(num_str)
+        except ValueError:
+            continue
+        # Ignore small ordinal/year integers
+        if val in (0, 1, 2, 3, 4, 5, 10, 20, 30, 60, 90, 100) or (1900 <= val <= 2100 and "." not in num_str):
+            continue
+        checked += 1
+        matched = any(
+            (abs(val - p) <= max(0.05, abs(p) * rel_tol))
+            for p in pool
+        )
+        if not matched:
+            unverified.append(tok)
+
+    return {
+        "grounded": len(unverified) == 0,
+        "checked": checked,
+        "unverified_numbers": unverified,
+    }
 
 
 def validate_evidence_grounding(
@@ -33,28 +118,29 @@ def validate_evidence_grounding(
             "suggested_replanning_goals": ["Execute primary aggregation or predictive modeling step."],
         }
 
-    # 1. Audit each individual evidence claim
     for item in evidence:
         claim = item.get("claim", "")
         metric_val = item.get("metric_value")
         stat_supp = item.get("statistical_support")
         confidence = item.get("confidence_score", 0.0)
 
-        # Check for non-null metric values
         if metric_val is None:
             unsupported_claims.append(claim)
             issues.append(f"Evidence '{claim[:40]}...' has null metric value.")
             continue
 
-        # Check for causal overreach keywords in claim
         claim_lower = claim.lower()
-        if any(w in claim_lower for w in ["cause", "causes", "caused by", "proves that", "leads directly to", "resulted in"]):
+        if any(
+            w in claim_lower
+            for w in ["cause", "causes", "caused by", "proves that", "leads directly to", "resulted in"]
+        ):
             if not stat_supp or stat_supp.get("test_name") not in ("Instrumental Variables", "Causal Inference", "RCT"):
                 unsupported_claims.append(claim)
-                issues.append(f"Causal overreach detected in claim: '{claim}'. Observational correlation does not imply causation.")
+                issues.append(
+                    f"Causal overreach detected in claim: '{claim}'. Observational correlation does not imply causation."
+                )
                 continue
 
-        # Confidence boundary check
         if confidence < 0.60:
             unsupported_claims.append(claim)
             issues.append(f"Confidence score ({confidence:.2f}) below empirical threshold (0.60).")
@@ -62,13 +148,11 @@ def validate_evidence_grounding(
 
         supported_claims.append(claim)
 
-    # 2. Check Task-to-Evidence Coverage
     if task_spec:
         req_metrics = [m.lower() for m in task_spec.get("requested_metrics", [])]
         for m in req_metrics:
             if m in ("dataset", "records", "general", "none"):
                 continue
-            # Check full match or token overlap (e.g. 'revenue' in 'revenue breakdown')
             m_tokens = [t for t in m.replace("_", " ").split() if len(t) > 2]
             matched = False
             for e in evidence:
@@ -84,7 +168,6 @@ def validate_evidence_grounding(
                 missing_evidence.append(f"Metric '{m}' requested by user task is missing from evidence graph.")
                 suggested_replanning_goals.append(f"Add step to compute metric '{m}'.")
 
-    # Determine status
     if missing_evidence or (len(unsupported_claims) > len(supported_claims)):
         status = "INSUFFICIENT"
         is_grounded = False

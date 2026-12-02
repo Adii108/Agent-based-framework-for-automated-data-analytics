@@ -3,6 +3,8 @@
 import pandas as pd
 import numpy as np
 
+from backend.tools.ingestion import resolve_column
+
 
 def calculate_statistics(df: pd.DataFrame) -> dict:
     """Descriptive statistics for numeric columns."""
@@ -65,26 +67,36 @@ def get_column_summaries(df: pd.DataFrame) -> dict:
 
 
 def calculate_business_metrics(df: pd.DataFrame) -> dict:
-    """E-commerce business metrics computed from the dataset."""
+    """E-commerce and general business metrics computed from the dataset."""
     metrics = {}
 
-    # Total revenue
-    if "revenue" in df.columns:
-        metrics["total_revenue"] = round(float(df["revenue"].sum()), 2)
-        metrics["average_order_value"] = round(float(df["revenue"].mean()), 2)
+    rev_col = resolve_column(df, ["revenue", "sales", "total_amount", "amount", "totalprice", "price"])
+    order_col = resolve_column(df, ["order_id", "ordernumber", "order_number", "invoice_id", "transaction_id", "id"])
+    cust_col = resolve_column(df, ["customer_id", "customername", "customer_name", "client_id", "customer", "user_id"])
+    cat_col = resolve_column(df, ["product_category", "productline", "category", "product_line", "item_category"])
+    region_col = resolve_column(df, ["region", "country", "territory", "state"])
+    date_col = resolve_column(df, ["order_date", "orderdate", "date", "invoicedate", "timestamp"])
+    pay_col = resolve_column(df, ["payment_method", "payment_type", "payment", "deal_size", "dealsize"])
+
+    # Total revenue & AOV
+    if rev_col:
+        metrics["total_revenue"] = round(float(df[rev_col].sum()), 2)
+        metrics["average_order_value"] = round(float(df[rev_col].mean()), 2)
 
     # Order count
-    if "order_id" in df.columns:
-        metrics["total_orders"] = int(df["order_id"].nunique())
+    if order_col:
+        metrics["total_orders"] = int(df[order_col].nunique())
+    else:
+        metrics["total_orders"] = len(df)
 
     # Customer count
-    if "customer_id" in df.columns:
-        metrics["total_customers"] = int(df["customer_id"].nunique())
+    if cust_col:
+        metrics["total_customers"] = int(df[cust_col].nunique())
 
     # Revenue by category
-    if "product_category" in df.columns and "revenue" in df.columns:
+    if cat_col and rev_col:
         rev_by_cat = (
-            df.groupby("product_category")["revenue"]
+            df.groupby(cat_col)[rev_col]
             .sum()
             .sort_values(ascending=False)
         )
@@ -93,9 +105,9 @@ def calculate_business_metrics(df: pd.DataFrame) -> dict:
         }
 
     # Revenue by region
-    if "region" in df.columns and "revenue" in df.columns:
+    if region_col and rev_col:
         rev_by_region = (
-            df.groupby("region")["revenue"]
+            df.groupby(region_col)[rev_col]
             .sum()
             .sort_values(ascending=False)
         )
@@ -104,23 +116,25 @@ def calculate_business_metrics(df: pd.DataFrame) -> dict:
         }
 
     # Monthly revenue trend
-    if "order_date" in df.columns and "revenue" in df.columns:
+    if date_col and rev_col:
         df_copy = df.copy()
-        df_copy["order_date"] = pd.to_datetime(df_copy["order_date"], errors="coerce")
-        df_copy["month"] = df_copy["order_date"].dt.to_period("M")
-        monthly = (
-            df_copy.groupby("month")["revenue"]
-            .sum()
-            .sort_index()
-        )
-        metrics["monthly_revenue"] = {
-            str(k): round(float(v), 2) for k, v in monthly.items()
-        }
+        df_copy[date_col] = pd.to_datetime(df_copy[date_col], errors="coerce")
+        df_copy["month"] = df_copy[date_col].dt.to_period("M")
+        valid_months = df_copy.dropna(subset=["month"])
+        if not valid_months.empty:
+            monthly = (
+                valid_months.groupby("month")[rev_col]
+                .sum()
+                .sort_index()
+            )
+            metrics["monthly_revenue"] = {
+                str(k): round(float(v), 2) for k, v in monthly.items() if str(k) != "NaT"
+            }
 
     # Top customers by revenue
-    if "customer_id" in df.columns and "revenue" in df.columns:
+    if cust_col and rev_col:
         top_cust = (
-            df.groupby("customer_id")["revenue"]
+            df.groupby(cust_col)[rev_col]
             .sum()
             .sort_values(ascending=False)
             .head(10)
@@ -129,9 +143,9 @@ def calculate_business_metrics(df: pd.DataFrame) -> dict:
             str(k): round(float(v), 2) for k, v in top_cust.items()
         }
 
-    # Orders by payment method
-    if "payment_method" in df.columns:
-        pay_counts = df["payment_method"].value_counts()
+    # Orders by payment method / segment
+    if pay_col:
+        pay_counts = df[pay_col].value_counts()
         metrics["orders_by_payment_method"] = {
             str(k): int(v) for k, v in pay_counts.items()
         }

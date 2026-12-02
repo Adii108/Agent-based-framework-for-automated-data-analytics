@@ -12,11 +12,20 @@ def load_dataset(file_path: str) -> pd.DataFrame:
     ext = os.path.splitext(file_path)[1].lower()
 
     if ext == ".csv":
-        df = pd.read_csv(file_path)
+        try:
+            df = pd.read_csv(file_path, encoding="utf-8")
+        except UnicodeDecodeError:
+            try:
+                df = pd.read_csv(file_path, encoding="latin1")
+            except UnicodeDecodeError:
+                df = pd.read_csv(file_path, encoding="cp1252")
     elif ext in (".xlsx", ".xls"):
         df = pd.read_excel(file_path)
     elif ext == ".json":
-        df = pd.read_json(file_path)
+        try:
+            df = pd.read_json(file_path, encoding="utf-8")
+        except UnicodeDecodeError:
+            df = pd.read_json(file_path, encoding="latin1")
     else:
         raise ValueError(f"Unsupported file format: {ext}. Use CSV, Excel, or JSON.")
 
@@ -42,6 +51,18 @@ def detect_schema(df: pd.DataFrame) -> dict:
         "num_columns": len(df.columns),
         "columns": columns,
     }
+
+
+def resolve_column(df: pd.DataFrame, candidates: list[str]) -> str | None:
+    """Resolve a logical column name against DataFrame columns using normalized aliases."""
+    col_map = {str(c).lower().replace("_", "").replace(" ", ""): c for c in df.columns}
+    for cand in candidates:
+        key = cand.lower().replace("_", "").replace(" ", "")
+        if key in col_map:
+            return col_map[key]
+        if cand in df.columns:
+            return cand
+    return None
 
 
 def get_dataset_info(df: pd.DataFrame) -> dict:

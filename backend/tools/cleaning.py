@@ -31,6 +31,8 @@ def handle_missing_values(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
 
         if pd.api.types.is_numeric_dtype(df[col]):
             fill_value = df[col].median()
+            if pd.isna(fill_value):
+                fill_value = 0.0
             df[col] = df[col].fillna(fill_value)
             report[col] = {
                 "filled": missing_count,
@@ -114,7 +116,7 @@ def handle_outliers(
     return df, report
 
 
-def clean_data(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
+def clean_data(df: pd.DataFrame, cap_outliers: bool = True) -> tuple[pd.DataFrame, dict]:
     """Run the full cleaning pipeline. Returns cleaned df and report."""
     report = {
         "initial_rows": len(df),
@@ -138,7 +140,10 @@ def clean_data(df: pd.DataFrame) -> tuple[pd.DataFrame, dict]:
     # Outliers
     outliers = detect_outliers(df)
     report["outliers_detected"] = outliers
-    df, outlier_report = handle_outliers(df)
+    if cap_outliers:
+        df, outlier_report = handle_outliers(df)
+    else:
+        outlier_report = {}
     report["outliers_handled"] = outlier_report
 
     report["final_rows"] = len(df)

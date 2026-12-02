@@ -24,11 +24,23 @@ class AnalyticalMemory:
         self._load()
 
     def _load(self):
-        """Load stored experiences from disk."""
+        """Load stored experiences from disk and deduplicate."""
         if os.path.exists(self.memory_file_path):
             try:
                 with open(self.memory_file_path, "r", encoding="utf-8") as f:
-                    self.experiences = json.load(f)
+                    loaded = json.load(f)
+                deduped: list[MemoryExperience] = []
+                seen = set()
+                for exp in loaded if isinstance(loaded, list) else []:
+                    key = (
+                        exp.get("task_type"),
+                        exp.get("dataset_signature"),
+                        exp.get("plan_summary"),
+                    )
+                    if key not in seen:
+                        seen.add(key)
+                        deduped.append(exp)
+                self.experiences = deduped
             except Exception:
                 self.experiences = []
         else:
@@ -101,7 +113,7 @@ class AnalyticalMemory:
         recovery_strategies: list[str],
         insights: list[str],
     ) -> None:
-        """Persist a completed analytical experience."""
+        """Persist a completed analytical experience (deduplicated by signature & plan summary)."""
         sig = self.compute_dataset_signature(profile)
         experience: MemoryExperience = {
             "task_type": task_type,
@@ -112,6 +124,15 @@ class AnalyticalMemory:
             "recovery_strategies": recovery_strategies,
             "insights_learned": insights,
         }
+        for idx, existing in enumerate(self.experiences):
+            if (
+                existing.get("task_type") == task_type
+                and existing.get("dataset_signature") == sig
+                and existing.get("plan_summary") == plan_summary
+            ):
+                self.experiences[idx] = experience
+                self._save()
+                return
         self.experiences.append(experience)
         self._save()
 
@@ -141,6 +162,23 @@ class AnalyticalMemory:
 
 
 _global_memory = AnalyticalMemory()
+
+
+def analytical_memory_retrieval_node(state: AutoAnalyticsState) -> dict[str, Any]:
+    """LangGraph node retrieving relevant historical heuristics prior to planning."""
+    task_spec = state.get("task_spec") or {"task_type": state.get("task_type", "descriptive")}
+    data_ctx = state.get("data_context") or {}
+    mem_ctx = _global_memory.retrieve_context(task_spec, data_ctx, top_k=2)
+
+    trace_entry = {
+        "node": "memory_retrieval",
+        "heuristics_count": len(mem_ctx.get("relevant_heuristics", [])),
+    }
+
+    return {
+        "memory_context": mem_ctx,
+        "trace": (state.get("trace") or []) + [trace_entry],
+    }
 
 
 def analytical_memory_node(state: AutoAnalyticsState) -> dict[str, Any]:
