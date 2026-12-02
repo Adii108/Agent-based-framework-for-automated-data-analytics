@@ -6,8 +6,12 @@ import os
 from typing import Any
 
 from fastapi import APIRouter, BackgroundTasks, File, Form, HTTPException, Query, UploadFile
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
 
+from backend.benchmark.daeval_loader import load_daeval_items, sync_daeval_dataset
+from backend.benchmark.runner import export_benchmark_run_csv, run_daeval_benchmark
+from backend.config import GROQ_MODEL
 from backend.engines.assistant_engine import answer_workspace_question, execute_assistant_action
 from backend.engines.dataset_manager import (
     ingest_uploaded_dataset,
@@ -464,3 +468,87 @@ def assistant_execute(wid: str, req: AssistantExecuteActionRequest):
     if not res.get("ok"):
         raise HTTPException(status_code=400, detail=res.get("error", "Action failed."))
     return res
+
+
+# ── InfiAgent-DABench (DAEval) Benchmark Endpoints ────────────────
+
+class BenchmarkSyncRequest(BaseModel):
+    max_tables: int | None = 30
+    force: bool = False
+
+
+class BenchmarkRunRequest(BaseModel):
+    baseline_name: str = "autoanalytics"
+    run_name: str = ""
+    limit: int = 10
+    level: str | None = None
+    concept: str | None = None
+    privacy_mode: PrivacyMode = "STRICT"
+    model_name: str = GROQ_MODEL
+
+
+@platform_router.post("/benchmark/daeval/sync")
+def benchmark_sync_daeval(req: BenchmarkSyncRequest):
+    try:
+        return sync_daeval_dataset(max_tables=req.max_tables, force=req.force)
+    except Exception as exc:
+        raise HTTPException(status_code=500, detail=f"DAEval sync failed: {exc}") from exc
+
+
+@platform_router.get("/benchmark/daeval/questions")
+def benchmark_list_questions(
+    limit: int = Query(default=50, ge=1, le=300),
+    level: str | None = Query(default=None),
+    concept: str | None = Query(default=None),
+):
+    items = load_daeval_items(limit=limit, level=level, concept=concept)
+    return {"total": len(items), "questions": items}
+
+
+@platform_router.post("/benchmark/run")
+def benchmark_run(req: BenchmarkRunRequest):
+    store, _ = _deps()
+    try:
+        return run_daeval_benchmark(
+            store=store,
+            baseline_name=req.baseline_name,
+            run_name=req.run_name,
+            limit=req.limit,
+            level=req.level,
+            concept=req.concept,
+            privacy_mode=req.privacy_mode,
+            model_name=req.model_name,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@platform_router.get("/benchmark/runs")
+def benchmark_list_runs():
+    store, _ = _deps()
+    return {"runs": store.list_benchmark_runs()}
+
+
+@platform_router.get("/benchmark/runs/{run_id}")
+def benchmark_get_run(run_id: str):
+    store, _ = _deps()
+    run = store.get_benchmark_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Benchmark run not found.")
+    return run
+
+
+@platform_router.get("/benchmark/runs/{run_id}/export")
+def benchmark_export_run(run_id: str, fmt: str = Query(default="csv")):
+    store, _ = _deps()
+    run = store.get_benchmark_run(run_id)
+    if not run:
+        raise HTTPException(status_code=404, detail="Benchmark run not found.")
+    if fmt.lower() == "json":
+        return run
+    csv_text = export_benchmark_run_csv(run)
+    return PlainTextResponse(
+        csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": f'attachment; filename="{run_id}.csv"'},
+    )

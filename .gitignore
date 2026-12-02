@@ -26,6 +26,7 @@ data/experiments/
 data/datasets/
 data/analytical_memory.json
 eval_outputs/
+data/daeval/
 
 # Keep sample data in repo
 !data/sample_ecommerce.csv
