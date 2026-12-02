@@ -3,22 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AutoAnalytics Lab — Explainable Agentic Data Science Platform</title>
+  <title>AutoAnalytics — Interactive Data Science Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Newsreader:opsz,wght@6..72,500;6..72,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <link rel="stylesheet" href="index.css" />
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Laboratory Control Bar -->
+    <!-- Top Studio Bar -->
     <header class="topbar">
       <div class="topbar-left">
         <div class="brand">
-          <span class="brand-dot"></span>
+          <span class="brand-mark" aria-hidden="true"></span>
           <span class="brand-name">AutoAnalytics</span>
-          <span class="brand-tag">LAB v0.5</span>
+          <span class="brand-sub">Data Science Studio</span>
         </div>
       </div>
 
@@ -30,38 +30,38 @@
         </div>
 
         <div class="control-group" id="versionControlGroup">
-          <label class="ctrl-label" for="versionSelect">Dataset Version</label>
-          <select id="versionSelect" class="ctrl-select mono"></select>
+          <label class="ctrl-label" for="versionSelect">Dataset</label>
+          <select id="versionSelect" class="ctrl-select tabular"></select>
         </div>
 
         <div class="control-group">
-          <span class="ctrl-label">Privacy</span>
+          <span class="ctrl-label">Data Privacy</span>
           <div class="privacy-switch" id="privacySwitch" role="group" aria-label="Privacy policy">
-            <button class="priv-btn active" data-privacy="STRICT">STRICT</button>
-            <button class="priv-btn" data-privacy="STANDARD">STANDARD</button>
-            <button class="priv-btn" data-privacy="FULL">FULL</button>
+            <button class="priv-btn active" data-privacy="STRICT" title="Metadata only; zero raw rows sent externally">Strict</button>
+            <button class="priv-btn" data-privacy="STANDARD" title="Summaries & distributions shared">Standard</button>
+            <button class="priv-btn" data-privacy="FULL" title="Full debugging context">Full</button>
           </div>
         </div>
       </div>
     </header>
 
-    <!-- MODE 1: 3-Panel Interactive Experimentation Lab -->
+    <!-- 3-Panel Studio Grid -->
     <main id="labView" class="lab-grid">
       <!-- LEFT PANEL: Adaptive Analytical Workflow -->
-      <aside class="panel panel-left" aria-label="Analytical Workflow">
+      <aside class="panel panel-left" aria-label="Workflow Steps">
         <div class="panel-head">
           <div>
-            <div class="panel-title">Analytical Workflow</div>
-            <div class="panel-sub" id="workflowTaskMeta">Task: unassigned</div>
+            <div class="panel-title">Analysis Roadmap</div>
+            <div class="panel-sub" id="workflowTaskMeta">Goal not set yet</div>
           </div>
-          <span class="pill mono" id="stageCountPill">0 stages</span>
+          <span class="pill tabular" id="stageCountPill">0 steps</span>
         </div>
 
         <div id="hitlBanner" class="hitl-banner hidden">
-          <div class="hitl-title" id="hitlBannerTitle">Approval Required</div>
+          <div class="hitl-title" id="hitlBannerTitle">Decision Needed</div>
           <div class="hitl-desc" id="hitlBannerDesc"></div>
           <div class="hitl-actions">
-            <button id="hitlApproveBtn" class="btn btn-primary btn-sm">Approve &amp; Continue</button>
+            <button id="hitlApproveBtn" class="btn btn-primary btn-sm">Confirm &amp; Continue</button>
             <button id="hitlRejectBtn" class="btn btn-sm">Hold</button>
           </div>
         </div>
@@ -69,130 +69,165 @@
         <div id="workflowList" class="workflow-list"></div>
       </aside>
 
-      <!-- CENTER PANEL: 10-Section Interactive Stage Workspace -->
-      <section class="panel panel-center" aria-label="Stage Workspace">
-        <div class="workspace-head">
-          <div>
-            <div class="eyebrow mono" id="stageEyebrow">STAGE 01 · PENDING</div>
-            <h1 class="stage-heading" id="stageHeading">Select or Start Dataset Upload</h1>
-          </div>
-          <div class="workspace-head-actions">
-            <span class="pill mono hidden" id="stageDurationPill">0 ms</span>
-            <span class="pill pill-warn hidden" id="stageStalePill">STALE</span>
-            <button id="prevStageBtn" class="btn btn-sm" title="Previous Stage">&larr; Prev</button>
-            <button id="nextStageBtn" class="btn btn-sm" title="Next Stage">Next &rarr;</button>
-            <button id="stageRefreshBtn" class="btn btn-sm">Inspect</button>
-            <button id="stageCompareBtn" class="btn btn-sm hidden">Compare Alternatives</button>
-            <button id="stageRunBtn" class="btn btn-primary btn-sm">Run Stage</button>
-          </div>
-        </div>
-
-        <div id="stageStaleBanner" class="stale-banner hidden"></div>
-        <div id="inlineHitlBox" class="inline-hitl-box hidden"></div>
-
-        <!-- Upload dropzone shown cleanly when stage is dataset_upload -->
-        <div id="uploadPanel" class="card hidden">
-          <div class="sec-tag">DATASET INGESTION · IMMUTABLE RAW SNAPSHOT</div>
-          <div id="uploadDropzone" class="upload-dropzone">
-            <div class="upload-drop-title">Drop any CSV, Excel (.xlsx/.xls), or JSON dataset here</div>
-            <div class="muted" id="selectedFileLabel">Domain-agnostic ingestion — healthcare, finance, scientific, HR, survey, or tabular data.</div>
-            <div class="upload-row" style="justify-content:center;margin-top:10px;">
-              <input type="file" id="datasetFileInput" accept=".csv,.xlsx,.xls,.json" class="file-input" />
-              <button id="uploadFileBtn" class="btn btn-primary">Upload &amp; Profile Dataset</button>
+      <!-- CENTER PANEL: Interactive Stage Workspace -->
+      <section class="panel panel-center" id="centerPanel" aria-label="Active Step Workspace">
+        <div class="workspace-sticky-top">
+          <div class="workspace-head">
+            <div>
+              <div class="eyebrow" id="stageEyebrow">Step 1 · Ready</div>
+              <h1 class="stage-heading" id="stageHeading">Dataset Upload</h1>
             </div>
-            <div id="uploadStatusMsg" class="muted mono hidden" style="margin-top:8px;"></div>
+            <div class="workspace-head-actions">
+              <span class="pill tabular hidden" id="stageDurationPill">0 ms</span>
+              <span class="pill pill-warn hidden" id="stageStalePill">Needs Refresh</span>
+              <button id="prevStageBtn" class="btn btn-sm" title="Previous Step">&larr; Back</button>
+              <button id="nextStageBtn" class="btn btn-sm" title="Next Step">Next &rarr;</button>
+              <button id="stageCompareBtn" class="btn btn-sm hidden">Compare Options</button>
+              <button id="stageRunBtn" class="btn btn-primary btn-sm">Review &amp; Run</button>
+            </div>
+          </div>
+
+          <!-- Compact Focus Tabs (eliminates vertical scrolling) -->
+          <div class="stage-subtabs" role="tablist" aria-label="Step sections">
+            <button class="subtab-btn" data-subtab="guide">1. Guide &amp; Options</button>
+            <button class="subtab-btn active" data-subtab="configure">2. Configure &amp; Run</button>
+            <button class="subtab-btn" data-subtab="results">3. Results &amp; Insights</button>
+            <button class="subtab-btn" data-subtab="all">View All</button>
           </div>
         </div>
 
-        <!-- Structured A–J Sections -->
-        <div id="stageSections" class="sections-stack">
-          <div class="two-col">
-            <div class="card">
-              <div class="sec-tag">A · WHAT ARE WE DOING?</div>
-              <p class="sec-body" id="secWhat">—</p>
-            </div>
-            <div class="card">
-              <div class="sec-tag">B · WHY IS THIS REQUIRED?</div>
-              <p class="sec-body" id="secWhy">—</p>
-            </div>
-          </div>
+        <div class="workspace-scroll-body" id="workspaceBody">
+          <div id="stageStaleBanner" class="stale-banner hidden"></div>
+          <div id="inlineHitlBox" class="inline-hitl-box hidden"></div>
 
-          <div class="two-col">
-            <div class="card">
-              <div class="sec-tag">C · AVAILABLE OPTIONS</div>
-              <div id="secOptions" class="options-list"></div>
-            </div>
-            <div class="card">
-              <div class="sec-tag">D · RECOMMENDED APPROACH</div>
-              <div id="secRecommended" class="sec-body">—</div>
-            </div>
-          </div>
-
-          <div class="two-col">
-            <div class="card">
-              <div class="sec-tag">E · INPUT CONFIGURATION</div>
-              <form id="secConfigForm" class="config-form"></form>
-            </div>
-            <div class="card">
-              <div class="sec-tag">F · EXPECTED OUTPUT</div>
-              <p class="sec-body" id="secExpected">—</p>
-              <div class="exec-bar">
-                <span class="sec-tag">G · EXECUTION</span>
-                <div class="exec-controls">
-                  <button type="button" id="execRunBtn" class="btn btn-primary">Execute Stage</button>
-                  <button type="button" id="execAsyncBtn" class="btn hidden">Run Async Experiments</button>
-                </div>
+          <!-- GROUP 1: Guide & Options (A - D) -->
+          <div id="groupGuide" class="tab-group">
+            <div class="two-col">
+              <div class="card">
+                <div class="sec-tag">What this step does</div>
+                <p class="sec-body" id="secWhat">—</p>
               </div>
-              <div id="asyncJobStatus" class="job-status hidden mono"></div>
+              <div class="card">
+                <div class="sec-tag">Why it matters</div>
+                <p class="sec-body" id="secWhy">—</p>
+              </div>
+            </div>
+
+            <div class="two-col" style="margin-top:12px;">
+              <div class="card">
+                <div class="sec-tag">Available approaches (click one to use)</div>
+                <div id="secOptions" class="options-list"></div>
+              </div>
+              <div class="card">
+                <div class="sec-tag">Suggested setup</div>
+                <div id="secRecommended" class="sec-body">—</div>
+              </div>
             </div>
           </div>
 
-          <div class="card">
-            <div class="sec-tag-row">
-              <span class="sec-tag">H · ACTUAL RESULTS</span>
-              <a id="downloadReportLink" class="btn btn-sm hidden" download="AutoAnalytics_Report.md">Export Markdown Report</a>
+          <!-- GROUP 2: Configure & Pre-Run Review (Upload, E - G, Review Gate) -->
+          <div id="groupConfigure" class="tab-group">
+            <!-- Upload dropzone shown cleanly on dataset_upload -->
+            <div id="uploadPanel" class="card hidden" style="margin-bottom:12px;">
+              <div class="sec-tag">Upload your dataset</div>
+              <div id="uploadDropzone" class="upload-dropzone">
+                <div class="upload-drop-title">Drop a CSV, Excel (.xlsx / .xls), or JSON file here</div>
+                <div class="muted" id="selectedFileLabel">Your original file is saved safely and never altered by later steps.</div>
+                <div class="upload-row" style="justify-content:center;margin-top:12px;">
+                  <input type="file" id="datasetFileInput" accept=".csv,.xlsx,.xls,.json" class="file-input" />
+                  <button id="uploadFileBtn" class="btn btn-primary">Upload Dataset</button>
+                </div>
+                <div id="uploadStatusMsg" class="muted hidden" style="margin-top:8px;"></div>
+              </div>
             </div>
-            <div id="secActualResults" class="results-body">
-              <div class="empty-note">Stage not executed yet. Configure parameters in Section E and click Execute Stage.</div>
+
+            <div class="two-col">
+              <div class="card">
+                <div class="sec-tag-row">
+                  <span class="sec-tag">Your settings</span>
+                  <span id="presetAppliedPill" class="pill pill-ok hidden">Preset applied</span>
+                </div>
+                <form id="secConfigForm" class="config-form"></form>
+              </div>
+
+              <div class="card">
+                <div class="sec-tag">What this will produce</div>
+                <p class="sec-body" id="secExpected">—</p>
+
+                <div class="exec-bar">
+                  <div class="exec-controls">
+                    <button type="button" id="execRunBtn" class="btn btn-primary">Review &amp; Execute</button>
+                    <button type="button" id="execAsyncBtn" class="btn hidden">Run Experiments in Background</button>
+                  </div>
+                </div>
+                <div id="asyncJobStatus" class="job-status hidden tabular"></div>
+              </div>
             </div>
-            <div id="stageChartsGrid" class="charts-grid hidden"></div>
+
+            <!-- Interactive Pre-Execution Review Gate -->
+            <div id="preRunReviewCard" class="review-card hidden">
+              <div class="review-head">
+                <div>
+                  <div class="review-title">Review before running this step</div>
+                  <div class="muted">Please verify each point below before executing. You can adjust settings above if anything looks off.</div>
+                </div>
+                <button type="button" id="reviewSelectAllBtn" class="btn btn-sm">Check All</button>
+              </div>
+              <div id="preRunChecklist" class="review-checklist"></div>
+              <div class="review-actions">
+                <button type="button" id="reviewCancelBtn" class="btn">Back to Settings</button>
+                <button type="button" id="reviewConfirmBtn" class="btn btn-primary" disabled>Confirm &amp; Execute Step</button>
+              </div>
+            </div>
           </div>
 
-          <div class="card" id="secComparisonCard">
-            <div class="sec-tag">I · COMPARISON</div>
-            <div id="secComparison" class="results-body">
-              <div class="empty-note">Use "Compare Alternatives" or train multiple algorithms to populate side-by-side comparisons.</div>
+          <!-- GROUP 3: Results, Comparison & Takeaways (H - J) -->
+          <div id="groupResults" class="tab-group">
+            <div class="card">
+              <div class="sec-tag-row">
+                <span class="sec-tag">Results &amp; charts</span>
+                <a id="downloadReportLink" class="btn btn-sm hidden" download="AutoAnalytics_Report.md">Download Report (.md)</a>
+              </div>
+              <div id="secActualResults" class="results-body">
+                <div class="empty-note">This step has not been run yet. Open <strong>Configure &amp; Run</strong> to review settings and execute it.</div>
+              </div>
+              <div id="stageChartsGrid" class="charts-grid hidden"></div>
             </div>
-          </div>
 
-          <div class="card">
-            <div class="sec-tag">J · INTERPRETATION &amp; EVIDENCE BOUNDARIES</div>
-            <div id="secInterpretation" class="sec-body">—</div>
+            <div class="card" id="secComparisonCard" style="margin-top:12px;">
+              <div class="sec-tag-row">
+                <span class="sec-tag">Side-by-side comparison</span>
+                <button type="button" id="inlineCompareBtn" class="btn btn-sm hidden">Run Alternative Comparison</button>
+              </div>
+              <div id="secComparison" class="results-body">
+                <div class="empty-note">No side-by-side comparison run yet for this step.</div>
+              </div>
+            </div>
+
+            <div class="card" style="margin-top:12px;">
+              <div class="sec-tag">Key takeaways &amp; boundaries</div>
+              <div id="secInterpretation" class="sec-body">—</div>
+            </div>
           </div>
         </div>
       </section>
 
-      <!-- RIGHT PANEL: Persistent Context-Aware AI Analyst -->
-      <aside class="panel panel-right" aria-label="AI Analyst">
+      <!-- RIGHT PANEL: Human-Friendly Data Assistant -->
+      <aside class="panel panel-right" aria-label="Data Assistant">
         <div class="panel-head">
           <div>
-            <div class="panel-title">Context-Aware AI Analyst</div>
-            <div class="panel-sub mono" id="assistantCtxMeta">Stage: — · Privacy: STRICT</div>
+            <div class="panel-title">Data Assistant</div>
+            <div class="panel-sub" id="assistantCtxMeta">Step: Upload · Strict Privacy</div>
           </div>
         </div>
 
-        <div id="chatMessages" class="chat-messages">
-          <div class="msg msg-assistant">
-            <div class="msg-meta">ASSISTANT · READY</div>
-            <div class="msg-text">Upload a dataset and select any stage. Every explanation distinguishes <code>[Computed Result]</code>, <code>[AI Recommendation]</code>, and <code>[Hypothesis]</code>, and respects the active privacy tier.</div>
-          </div>
-        </div>
+        <div id="chatMessages" class="chat-messages"></div>
 
         <form id="chatForm" class="chat-composer">
-          <textarea id="chatInput" rows="3" placeholder="Ask about active stage, model comparison, SHAP drivers, or request an action..."></textarea>
+          <textarea id="chatInput" rows="2" placeholder="Ask a plain question about your data, charts, or next step..."></textarea>
           <div class="composer-foot">
-            <span class="muted mono" id="chatPrivacyTag">STRICT</span>
-            <button type="submit" id="chatSendBtn" class="btn btn-primary btn-sm">Send</button>
+            <span class="muted" id="chatPrivacyTag">Strict Privacy</span>
+            <button type="submit" id="chatSendBtn" class="btn btn-primary btn-sm">Ask</button>
           </div>
         </form>
       </aside>
