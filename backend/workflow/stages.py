@@ -17,7 +17,7 @@ STAGE_BLUEPRINTS: dict[str, dict[str, Any]] = {
         "why": "Every downstream analytical operation, experiment, and comparison must trace back to an untouched source dataset version.",
         "expected_output": "Dataset file validation, row/column counts, initial version ID (v1_raw), and schema signature.",
         "config_schema": {
-            "sample_dataset": {"type": "string", "enum": ["sample_ecommerce.csv", "sales_sample.csv"], "default": ""},
+            "sample_dataset": {"type": "string", "enum": ["sample_ecommerce.csv"], "default": ""},
         },
         "options": [
             {
