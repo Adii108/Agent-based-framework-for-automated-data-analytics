@@ -111,3 +111,100 @@ def test_platform_store_crud_and_stale_tracking():
         )
         assert bench["metrics"]["ABQ"] == 0.6
         assert len(store.list_benchmark_runs()) == 1
+
+
+def test_adaptive_workflow_and_downstream_stale_invalidation():
+    from backend.workflow.orchestrator import WorkflowOrchestrator
+    from backend.workflow.stages import insert_custom_stage
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        db_path = os.path.join(tmpdir, "test_wf.db")
+        store = PlatformStore(db_path)
+        orch = WorkflowOrchestrator(store)
+
+        ws = store.create_workspace(name="Adaptive Test")
+        wf = orch.ensure_workflow(ws["id"])
+        assert [s["stage_id"] for s in wf] == [
+            "dataset_upload",
+            "dataset_identification",
+            "data_profiling",
+            "problem_formulation",
+        ]
+
+        # Descriptive skips ML training/algorithm stages
+        ws_desc = orch.set_task_type(ws["id"], "descriptive", objective="Explore revenue")
+        desc_ids = [s["stage_id"] for s in ws_desc["workflow"]]
+        assert "model_training" not in desc_ids
+        assert "algorithm_selection" not in desc_ids
+        assert desc_ids[-1] == "final_report"
+
+        # Classification unlocks ML stages
+        ws_cls = orch.set_task_type(ws["id"], "classification", target_column="churn")
+        cls_ids = [s["stage_id"] for s in ws_cls["workflow"]]
+        assert "model_training" in cls_ids
+        assert "explainability" in cls_ids
+
+        # Register mock deterministic stage runners and test LangGraph execution + stale propagation
+        orch.register_stage_handler(
+            "problem_formulation",
+            lambda wid, cfg, st: {
+                "status": "needs_attention",
+                "summary": "Confirm target churn",
+                "outputs": {"actual_results": {"task_type": cfg.get("task_type", "classification")}},
+                "hitl_checkpoint": {
+                    "checkpoint_id": "chk_1",
+                    "stage_id": "problem_formulation",
+                    "title": "Confirm Objective",
+                    "prompt": "Confirm churn classification",
+                    "status": "pending",
+                    "proposed_decision": {"task_type": "classification", "target_column": "churn"},
+                },
+            },
+        )
+        orch.register_stage_handler(
+            "preprocessing",
+            lambda wid, cfg, st: {
+                "status": "completed",
+                "summary": f"strategy={cfg.get('missing_strategy', 'median')}",
+                "outputs": {"actual_results": {"missing_strategy": cfg.get("missing_strategy", "median")}},
+            },
+        )
+        orch.register_stage_handler(
+            "eda",
+            lambda wid, cfg, st: {
+                "status": "completed",
+                "summary": "EDA done",
+                "outputs": {"actual_results": {"corr": 0.42}},
+            },
+        )
+
+        r1 = orch.run_stage(ws["id"], "problem_formulation", {"task_type": "classification"})
+        assert r1["ok"] is True
+        assert r1["workspace"]["pending_hitl"] is not None
+
+        approved = orch.approve_hitl(
+            ws["id"],
+            "problem_formulation",
+            approved=True,
+            decision={"task_type": "classification", "target_column": "churn", "objective": "Predict churn"},
+        )
+        assert approved["workspace"]["pending_hitl"] is None
+
+        orch.run_stage(ws["id"], "preprocessing", {"missing_strategy": "median"})
+        orch.run_stage(ws["id"], "eda", {})
+
+        # Rerun preprocessing -> EDA must be marked stale
+        orch.run_stage(ws["id"], "preprocessing", {"missing_strategy": "drop_rows"})
+        eda_stage = orch.inspect_stage(ws["id"], "eda")
+        assert eda_stage["stale"] is True
+        assert "Data Preprocessing" in eda_stage["stale_reason"]
+
+        # Dynamic custom stage insertion
+        custom_wf = insert_custom_stage(
+            approved["workspace"]["workflow"],
+            "imbalance_check",
+            "Class Imbalance Diagnostics",
+            depends_on=["preprocessing"],
+            after_stage_id="preprocessing",
+        )
+        assert any(s["stage_id"] == "imbalance_check" for s in custom_wf)
