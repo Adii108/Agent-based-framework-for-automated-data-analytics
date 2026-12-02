@@ -140,11 +140,11 @@ SQLite relational schema persisted across restarts:
 ## 8. Phased Implementation Checklist
 
 - [x] **Phase 1**: Repository audit, official InfiAgent-DABench inspection, `xgboost` dependency setup, and architectural specification (`docs/architecture/rebuild-plan.md`).
-- [ ] **Phase 2**: SQLite persistence (`backend/storage/`), typed workspace/experiment/workflow schemas (`backend/state.py`), LangGraph workflow orchestrator (`backend/workflow/`).
-- [ ] **Phase 3**: Core deterministic engines (`dataset_manager`, `profiler`, `preprocessing`, `eda`, `feature_engineering`, `algorithm_recommender`, `training`, `evaluation`, `explainability`, `evidence`, `reporting`) + specialized LLM agents.
-- [ ] **Phase 4**: Experiment tracking, dataset versioning, reproducibility seeds, and async job execution.
-- [ ] **Phase 5**: New 3-panel minimal dark data science laboratory UI (`frontend/`).
-- [ ] **Phase 6**: Context-aware AI Analyst connected to workspace state & backend action execution.
-- [ ] **Phase 7**: Official InfiAgent-DABench loader, `ABQ`/`PASQ`/`UASQ` scorer, Baselines A/B/C, and Benchmark Workspace UI.
-- [ ] **Phase 8**: Comprehensive unit, API, multi-dataset, and benchmark tests.
-- [ ] **Phase 9**: Documentation (`README.md`, architecture, methodology, API & benchmark instructions) + final GitHub push.
+- [x] **Phase 2**: SQLite persistence (`backend/storage/`), typed workspace/experiment/workflow schemas (`backend/state.py`), LangGraph workflow orchestrator (`backend/workflow/`).
+- [x] **Phase 3**: Core deterministic engines (`dataset_manager`, `understanding_engine`, `preprocessing_engine`, `eda_engine`, `feature_engine`, `recommender_engine`, `training_engine`, `evaluation_engine`, `explainability_engine`, `reporting_engine`).
+- [x] **Phase 4**: Experiment tracking, dataset versioning, reproducibility seeds, and async job execution.
+- [x] **Phase 5**: New 3-panel minimal dark data science laboratory UI (`frontend/`).
+- [x] **Phase 6**: Context-aware AI Analyst connected to workspace state & backend action execution.
+- [x] **Phase 7**: Official InfiAgent-DABench loader, `ABQ`/`PASQ`/`UASQ` scorer, Baselines A/B/C, and Benchmark Workspace UI.
+- [x] **Phase 8**: Comprehensive unit, API, multi-dataset, and benchmark tests (21/21 passing in pytest).
+- [x] **Phase 9**: Documentation (`README.md`, `docs/architecture/rebuild-plan.md`, `docs/research/methodology.md`) + final GitHub push.

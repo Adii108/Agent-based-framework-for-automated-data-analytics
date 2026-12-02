@@ -1,172 +1,29 @@
-# AutoAnalytics — Research Methodology & System Specification
+# AutoAnalytics — Research Methodology & Experimental Design
 
-**Topic**: Evidence-Grounded, Privacy-Aware, Adaptive Autonomous Data Analytics  
-**Repository**: `Agent-based-framework-for-automated-data-analytics`
+## 1. Platform Paradigm
+AutoAnalytics separates **human-governed experimentation** from **autonomous benchmark evaluation**:
+1. **Interactive Experimentation Lab**: Exposes every analytical assumption (`task_type`, `target_column`, imputation, outlier clipping, scaling, feature transforms, model hyperparameters, CV folds, random seed) inside a persistent LangGraph + SQLite workflow with upstream-to-downstream dependency invalidation (`stale=True`).
+2. **Evidence & Causality Discipline**: Narrative outputs and final Markdown reports pass through `verify_narrative_numbers()` against executed workspace metrics, and SHAP outputs carry explicit associational-vs-causal boundary notices.
 
----
+## 2. Privacy Enforcement Tiers
+- `STRICT`: LLM agents receive column names, dtypes, cardinality, null counts, and aggregate quartiles with sample summaries replaced by `[REDACTED_UNDER_STRICT_PRIVACY]`.
+- `STANDARD`: Allows top-k categorical summaries and distributional bounds while keeping raw tabular rows local.
+- `FULL`: Opt-in debugging tier allowing sample inspection while PII regex masking still filters emails, phones, and card patterns.
 
-## 1. Executive Summary & Research Motivation
+## 3. InfiAgent-DABench (DAEval) Evaluation Protocol
+To guarantee comparability with the InfiAgent literature (`InfiAgent/InfiAgent`, `examples/DA-Agent/`):
+- **Dataset**: Official `da-dev-questions.jsonl` (257 tasks), `da-dev-labels.jsonl`, and `da-dev-tables/*.csv`.
+- **Official Closed-Form Metrics** (verbatim from `eval_closed_form.py`):
+  - Answer extraction via `r"@(\w+)\[(.*?)\]"`
+  - Sub-answer equality via exact string match or `abs(float(pred) - float(label)) < 1e-6`
+  - **ABQ** (`Accuracy by Question`): proportion of questions with 100% sub-answers correct
+  - **PASQ** (`Proportional Accuracy by Sub-Question Adjusted`): mean fraction of sub-answers correct per question
+  - **UASQ** (`Uniform Accuracy by Sub-Question`): micro-averaged sub-answer accuracy across all sub-answers
+- **System & Epistemic Metrics (Reported Separately)**:
+  - `format_completion_rate`, `execution_success_rate`, `error_recovery_rate`, `evidence_grounding_rate`, `privacy_compliance_rate`, `avg_latency_sec`, `total_tokens`, and failure taxonomy (`extraction_error`, `execution_error`, `value_mismatch`, `llm_error`).
 
-Standard LLM-as-Data-Analyst architectures suffer from three critical structural deficiencies:
-1. **Conflation of Code Failure with Analysis Failure**: A runtime exception triggers code retries, but invalid statistical methodology (e.g. causal overreach, omitted variables, invalid distributions) passes silently if the code executes without error.
-2. **Unregulated Tabular Data Exposure**: Naively serializing raw dataframe rows into LLM prompt context leaks private records and breaches enterprise confidentiality.
-3. **Hallucinated or Unvalidated Claims**: LLMs frequently synthesize plausible business narratives disconnected from underlying numerical evidence.
-
-AutoAnalytics resolves these deficiencies through an **evidence-grounded, privacy-aware, multi-stage adaptive workflow** that formally decouples:
-$$\text{Code Failure} \neq \text{Analysis Failure} \neq \text{Evidence Failure}$$
-
----
-
-## 2. Formal Architecture Pipeline
-
-```
-                 ┌────────────────────────────────┐
-                 │       USER NATURAL TASK        │
-                 └───────────────┬────────────────┘
-                                 │
-                                 ▼
-                     ┌───────────────────────┐
-                     │   TASK UNDERSTANDING  │
-                     └───────────┬───────────┘
-                                 │
-                                 ▼
-                     ┌───────────────────────┐
-                     │ DATA PROFILING LAYER  │
-                     └───────────┬───────────┘
-                                 │
-                                 ▼
-                     ┌───────────────────────┐
-                     │ PRIVACY CONTROL LAYER │ (STRICT / STANDARD / FULL)
-                     └───────────┬───────────┘
-                                 │
-                                 ▼
-                     ┌───────────────────────┐
-             ┌───────┤  ANALYTICAL PLANNER   │◄──────────────┐
-             │       └───────────┬───────────┘               │
-             │                   │                           │
-             │                   ▼                           │
-             │       ┌───────────────────────┐               │
-             │       │    PLAN VALIDATOR     │               │
-             │       └───────────┬───────────┘               │
-             │              /         \                      │
-             │      [INVALID]         [VALID]                │
-             │            /             \                    │
-             │           /               ▼                   │
-             │          /    ┌───────────────────────┐       │
-             │         │     │  ANALYTICAL EXECUTOR  │       │
-             │         │     │ (Sandboxed Py & SQL)  │       │
-             │         │     └───────────┬───────────┘       │
-             │         │                 │                   │
-             │         │                 ▼                   │
-             │         │     ┌───────────────────────┐       │
-             │         │     │  EXECUTION INSPECTOR  │       │
-             │         │     └───────────┬───────────┘       │
-             │         │                 │                   │
-             │         │                 ▼                   │
-             │         │     ┌───────────────────────┐       │
-             │         │     │  EVIDENCE EXTRACTION  │       │
-             │         │     └───────────┬───────────┘       │
-             │         │                 │                   │
-             │         │                 ▼                   │
-             │         │     ┌───────────────────────┐       │
-             │         │     │  EVIDENCE VALIDATOR   │       │
-             │         │     └───────────┬───────────┘       │
-             │         │            /         \              │
-             │         │   [INSUFFICIENT]   [GROUNDED]       │
-             │         │          /             \            │
-             └─────────┴─────────┘               ▼           │
-             (Adaptive Replanning Loop) ┌─────────────────┐  │
-                                        │ FINAL REPORTING │  │
-                                        └────────┬────────┘  │
-                                                 │           │
-                                                 ▼           │
-                                        ┌─────────────────┐  │
-                                        │ANALYTICAL MEMORY├──┘
-                                        └────────┬────────┘
-                                                 │
-                                                 ▼
-                                                END
-```
-
----
-
-## 3. Core Research Stages & Components
-
-### 3.1 Structured State Model (`backend/state.py`)
-- Master TypedDict `AutoAnalyticsState` maintaining clean typing across all 14 stages.
-- Separates local dataset handles from state, preventing state bloat and external token leakage.
-
-### 3.2 Task Understanding (`backend/agents/task_understanding.py`)
-- Analyzes goals into formal `TaskSpecification` (task type, entities, requested metrics, constraints, ambiguity flags, required categories).
-- Avoids premature code generation.
-
-### 3.3 Data Profiling & Privacy Tiering (`backend/tools/profiler.py`, `backend/tools/privacy.py`)
-- Constructs comprehensive `DataProfile` structures (dtypes, missingness, cardinality, numeric stats, column relationships).
-- **STRICT Mode**: Guarantees zero raw tabular record exposure to external LLMs. LLMs receive only abstract schemas, types, and aggregate stats.
-- **STANDARD Mode**: Safe summary distributions and sanitized top-k categorical levels.
-- **FULL Mode**: Opt-in row inspection for debugging.
-
-### 3.4 Analytical Planner & Plan Validator (`backend/agents/planner.py`, `backend/agents/plan_validator.py`)
-- Decomposes tasks into verifiable multi-step DAGs (`PlanStep` with operations, required data, expected output, dependencies).
-- Plan Validator checks structural integrity, column existence, operation compatibility, and goal alignment *before* execution.
-
-### 3.5 Sandboxed Executor & Execution Inspector (`backend/tools/sandbox.py`, `backend/agents/inspector.py`)
-- Sandboxed Python environment with AST security scanning blocking unauthorized system calls (`os`, `subprocess`, `requests`).
-- Multi-class Execution Inspector disambiguates:
-  - `CODE_ERROR` $\to$ Code repair
-  - `DATA_ERROR` $\to$ Re-planning with available columns
-  - `ANALYSIS_ERROR` $\to$ Methodological re-planning
-  - `INSUFFICIENT_EVIDENCE` $\to$ Supplementary analytical step augmentation
-  - `SUCCESS` $\to$ Evidence extraction
-
-### 3.6 Evidence Extraction & Validation (`backend/tools/evidence.py`, `backend/agents/evidence_validator.py`)
-- Extracts verifiable `EvidenceItem` tuples creating full provenance:
-  $$\text{Claim} \longrightarrow \text{Evidence} \longrightarrow \text{Analysis Step} \longrightarrow \text{Executed Code} \longrightarrow \text{Data Source}$$
-- Evidence Validator detects unsupported claims, numerical discrepancies, and causal overreach.
-
-### 3.7 Analytical Memory (`backend/memory/analytical_memory.py`)
-- Persistent store indexing past successful plan patterns, failure causes, and domain heuristics to guide future planning without rigid duplication.
-
-### 3.8 Evidence-Grounded Reporter (`backend/agents/reporter.py`)
-- Synthesizes direct answers, key findings, traceable evidence tables, methodologies, assumptions, and limitations.
-
-### 3.9 Benchmark Evaluation Suite (`backend/evaluation/benchmark.py`)
-- Automated harness measuring performance across 10 empirical dimensions:
-  1. Task Understanding Accuracy
-  2. Plan Quality & Structural Validity
-  3. Code AST Safety & Syntactic Correctness
-  4. Sandboxed Execution Success
-  5. Error Recovery & Adaptive Replanning Rate
-  6. Analytical & Statistical Soundness
-  7. Evidence Extraction & Sufficiency
-  8. Final Answer Groundedness
-  9. Privacy Preservation (Zero Data Exposure)
-  10. Resource Efficiency (Latency, Iterations)
-
----
-
-## 4. Current Milestone Status & Roadmap
-
-```
-┌──────────────────────────────────────────────────────────┐
-│  Phase 0   Baseline Audit & Target Architecture Docs     │  ✅ Complete
-│  Phase 1   Typed Master State Model (AutoAnalyticsState) │  ✅ Complete
-│  Phase 2   Task Understanding Agent & Ambiguity Check    │  ✅ Complete
-│  Phase 3   Data Profiler & Relationship Discovery        │  ✅ Complete
-│  Phase 4   Privacy Layer (STRICT / STANDARD / FULL)      │  ✅ Complete
-│  Phase 5   Analytical Planner (Multi-Step DAGs)          │  ✅ Complete
-│  Phase 6   Plan Validator (Deterministic & Semantic)     │  ✅ Complete
-│  Phase 7   Sandboxed Executor & AST Security Scanner     │  ✅ Complete
-│  Phase 8   Execution Inspector (Tripartite Disambiguation│  ✅ Complete
-│  Phase 9   Adaptive Replanning & Bounded Feedback Loops  │  ✅ Complete
-│  Phase 10  Evidence Extraction & Traceability Mapping    │  ✅ Complete
-│  Phase 11  Evidence Validator & Causal Overreach Checks  │  ✅ Complete
-│  Phase 12  Analytical Memory & Persistent Experience Store│  ✅ Complete
-│  Phase 13  Evidence-Grounded Reporting & Formatter       │  ✅ Complete
-│  Phase 14  Human-in-the-Loop Hooks & Feedback Router     │  ✅ Complete
-│  Phase 15  Benchmark Evaluation Harness (10 Dimensions)  │  ✅ Complete
-│  Phase 16  Automated Test Suite (12 Passing Tests)       │  ✅ Complete
-│  Phase 17  Documentation & Research Positioning         │  ✅ Complete
-│  Phase 18  FastAPI Integration Polish & Frontend UI      │  ⏳ Next Session
-└──────────────────────────────────────────────────────────┘
-```
+## 4. Controlled Baseline Comparison
+All baselines run under identical Groq model selection, `temperature=0.0`, sandbox timeout (`20s`), and question filtering:
+- **Baseline A (`simple_llm`)**: Schema-only LLM reasoning (measures parametric prior & schema guessing without code execution).
+- **Baseline B (`react_tool`)**: Multi-turn LLM + Python sandbox execution without modular repair or evidence verification.
+- **Baseline C (`autoanalytics`)**: Structured step framing, privacy gate, Python AST+subprocess sandbox, automatic traceback repair, and evidence grounding verification prior to `@tag[val]` synthesis.

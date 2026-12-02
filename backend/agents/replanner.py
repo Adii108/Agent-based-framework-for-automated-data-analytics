@@ -61,10 +61,10 @@ def should_continue_adaptive_loop(state: AutoAnalyticsState) -> str:
     steps = plan.get("steps", [])
     step_idx = int(state.get("step_index", 0) or 0)
 
-    # 1. Inspection check
+    # 1. Inspection & budget check
     inspection = state.get("inspection_result")
     if not inspection:
-        return "route_to_evidence_extraction"
+        return "route_to_reporting" if iter_count >= max_iters else "route_to_evidence_extraction"
 
     outcome = inspection.get("outcome", "SUCCESS")
     action = inspection.get("suggested_action", "PROCEED")

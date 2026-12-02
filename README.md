@@ -1,57 +1,63 @@
-# AutoAnalytics: Evidence-Grounded, Privacy-Aware Autonomous Data Analytics
+# AutoAnalytics — Interactive, Explainable, Agentic Data Science Platform
 
-AutoAnalytics is a full-stack autonomous data analytics platform built with **FastAPI**, **LangGraph**, **LangChain + Groq**, **Pandas**, **Scikit-learn**, **Statsmodels**, and **SHAP**.
-
----
-
-## Core Architecture & Capabilities
-
-- **Unified Hybrid Analytics & Adaptive Research Pipeline** ([`backend/graph.py`](backend/graph.py), [`backend/main.py`](backend/main.py)):
-  - **Dataset Ingestion & Profiling**: Supports `.csv`, `.xlsx`/`.xls`, and `.json` ([`ingestion.py`](backend/tools/ingestion.py)), automated cleaning ([`cleaning.py`](backend/tools/cleaning.py)), EDA ([`eda.py`](backend/tools/eda.py)), SQLite persistence ([`database.py`](backend/database/database.py)), and privacy-safe schema profiling ([`profiler.py`](backend/tools/profiler.py)).
-  - **Conversational AI Analyst (`POST /chat`)**: Classifies intent across SQL lookup, adaptive Python/Pandas analysis (`python_analysis`), prediction, explainability (SHAP), insights, recommendations, and general chat ([`orchestrator.py`](backend/agents/orchestrator.py)).
-  - **Self-Healing NL-to-SQL**: Generates read-only SQLite queries with up to 2 LLM error-correction retries ([`nl2sql.py`](backend/agents/nl2sql.py), [`sql.py`](backend/tools/sql.py)).
-  - **12-Stage Adaptive Research Pipeline**: Task decomposition ([`task_understanding.py`](backend/agents/task_understanding.py)), privacy gating ([`privacy.py`](backend/tools/privacy.py)), analytical memory retrieval/persistence ([`analytical_memory.py`](backend/memory/analytical_memory.py)), DAG planning & validation ([`planner.py`](backend/agents/planner.py), [`plan_validator.py`](backend/agents/plan_validator.py)), **LLM Python/Pandas code generation & traceback code repair** ([`code_generator.py`](backend/agents/code_generator.py)), **AST-screened subprocess sandbox with enforced timeouts** ([`sandbox.py`](backend/tools/sandbox.py)), tripartite execution inspection ([`inspector.py`](backend/agents/inspector.py)), adaptive replanning ([`replanner.py`](backend/agents/replanner.py)), evidence extraction & numerical claim verification ([`evidence.py`](backend/tools/evidence.py), [`evidence_validator.py`](backend/agents/evidence_validator.py)), and grounded report synthesis ([`reporter.py`](backend/agents/reporter.py)).
-  - **ML & Explainability**: Leak-free temporal RFM Logistic Regression churn prediction, ARIMA time-series forecasting with 14-day holdout validation ([`prediction.py`](backend/tools/prediction.py)), and SHAP feature attribution ([`explainability.py`](backend/tools/explainability.py)).
-  - **Privacy Tiers (`STRICT` / `STANDARD` / `FULL`)**: Enforced across profiling, SQL generation/formatting, Python code generation, and error feedback (`GET/POST /privacy`).
-  - **Resilient LLM Client**: Groq Cloud API (`qwen/qwen3.8-27b` primary with automatic rate-limit failover and token/latency telemetry in [`backend/llm.py`](backend/llm.py)).
+**AutoAnalytics** is a three-panel interactive data science experimentation platform and reproducible **InfiAgent-DABench (DAEval)** research evaluation suite powered by **FastAPI**, **LangGraph**, **Groq LLMs**, **SQLite**, **Scikit-learn**, **XGBoost**, **Statsmodels**, **SHAP**, and **Chart.js**.
 
 ---
 
-## Quickstart (Local `.venv`)
+## Key Capabilities
+
+### 1. Three-Panel Data Science Laboratory UI (`frontend/`)
+- **Left Panel — Adaptive Analytical Workflow**: Dynamically adapts stages to the confirmed objective (`descriptive`, `classification`, `regression`, `clustering`, `forecasting`), tracks stage dependencies, shows execution durations, supports human-in-the-loop (HITL) approval checkpoints, and marks downstream stages `STALE` automatically whenever upstream data versions or configurations change.
+- **Center Panel — 10-Section Transparent Stage Workspace (`A–J`)**: Every stage exposes:
+  - **A.** What are we doing? | **B.** Why is this required?
+  - **C.** Available options | **D.** Recommended approach
+  - **E.** Tunable input configuration | **F.** Expected output
+  - **G.** Synchronous / async execution | **H.** Real outputs & interactive Chart.js plots
+  - **I.** Side-by-side comparison | **J.** Grounded interpretation & evidence boundaries
+- **Right Panel — Context-Aware AI Analyst**: Reads workspace state, active stage outputs, experiment leaderboard, SHAP attributions, and privacy mode; distinguishes `[Computed Result]`, `[AI Recommendation]`, `[Hypothesis]`, and `[Unverified Suggestion]`; proposes one-click backend actions for human approval.
+
+### 2. Core Analytical & ML Engines (`backend/engines/`)
+- **Immutable Dataset Versioning (`dataset_manager.py`)**: Raw files stored untouched as `v1_raw`; preprocessing and feature engineering produce versioned `.pkl` snapshots with full lineage (`v2_prep_...`, `v3_feat_...`).
+- **Dataset Understanding & Formulation (`understanding_engine.py`)**: Privacy-gated domain understanding + candidate task/target ambiguity detection without blindly assuming churn or ML.
+- **Preprocessing, Interactive EDA & Feature Engineering (`preprocessing_engine.py`, `eda_engine.py`, `feature_engine.py`)**: Median/Mean/Mode/KNN/Drop imputation, IQR/Z-score outlier strategies, encoding/scaling, Pearson vs Spearman correlation, group-by tables, calendar extraction, `log1p`, polynomial interactions, Mutual Information ranking, and PCA.
+- **Algorithm Recommender, Controlled Training & Evaluation (`recommender_engine.py`, `training_engine.py`, `evaluation_engine.py`)**: Leak-free `ColumnTransformer` pipelines fit strictly on training folds across **Classification** (`LogisticRegression`, `DecisionTreeClassifier`, `RandomForestClassifier`, `XGBClassifier`), **Regression** (`LinearRegression`, `Ridge`, `DecisionTreeRegressor`, `RandomForestRegressor`, `XGBRegressor`), **Clustering** (`KMeans`, `DBSCAN`, `AgglomerativeClustering`), and **Forecasting** (`ARIMA`, `ExponentialSmoothing`), with K-fold CV, reproducibility seeds, overfitting-gap flags, and persisted `.pkl` model artifacts.
+- **Explainability & Grounded Reporting (`explainability_engine.py`, `reporting_engine.py`)**: Real `TreeExplainer` / `LinearExplainer` / `KernelExplainer` global + local SHAP attributions, worst-error residual/misclassification cohorts, explicit correlation-vs-causation caveats, and `verify_narrative_numbers()` audit checks.
+- **Privacy Enforcement (`STRICT` / `STANDARD` / `FULL`)**: Enforced across all workspace profiling, LLM reasoning prompts, sandboxed code generation, and benchmark trials.
+
+### 3. Research Benchmark Mode — InfiAgent-DABench (`backend/benchmark/`)
+- **Official DAEval Loader (`daeval_loader.py`)**: Syncs and caches official `da-dev-questions.jsonl` (257 questions), `da-dev-labels.jsonl`, and `da-dev-tables/*.csv` from `InfiAgent/InfiAgent`.
+- **Official Closed-Form Scorer (`metrics.py`)**: Exact port of `eval_closed_form.py` (`@tag[value]`, `1e-6` numeric tolerance, **ABQ**, **PASQ**, **UASQ**, concept breakdown, `>=2` concepts ABQ), strictly separated from system metrics (`format_completion_rate`, `execution_success_rate`, `error_recovery_rate`, `evidence_grounding_rate`, `avg_latency_sec`, `total_tokens`, failure taxonomy).
+- **Controlled Baselines (`baselines.py`, `runner.py`)**:
+  - **Baseline A (`simple_llm`)**: Schema-only zero-shot LLM without Python sandbox.
+  - **Baseline B (`react_tool`)**: Iterative ReAct Python sandbox loop without planning/inspection/evidence gating.
+  - **Baseline C (`autoanalytics`)**: Modular Plan -> Privacy Gate -> Python Sandbox -> Traceback Repair -> Evidence Check -> Closed-Form Synthesis.
+
+---
+
+## Quickstart
 
 1. **Configure `.env`**:
    ```env
    GROQ_API_KEY=your_groq_api_key_here
-   # Optional overrides:
    # GROQ_MODEL=qwen/qwen3.8-27b
    # GROQ_FALLBACK_MODELS=openai/gpt-oss-120b,openai/gpt-oss-20b
    ```
 
-2. **Activate `.venv` & Start Server**:
+2. **Start FastAPI + Lab UI**:
    ```powershell
    .\.venv\Scripts\uvicorn.exe backend.main:app --host 0.0.0.0 --port 8000
    ```
-   Open `http://localhost:8000` in your browser.
+   Open `http://localhost:8000`.
 
----
-
-## Docker Deployment
-
-```bash
-docker compose up --build -d
-```
-The service exposes port `8000`, mounts `./data` for persistence, reads `.env` via `env_file`, and includes a `/health` check.
+3. **Docker**:
+   ```bash
+   docker compose up --build -d
+   ```
 
 ---
 
 ## Running Tests
 
 ```powershell
-# Automated research + API + chat + sandbox integration tests
-.\.venv\Scripts\pytest.exe backend/tests/test_agentic_research.py backend/tests/test_api_and_chat.py -v
-
-# Part 1-3 end-to-end verification scripts
-.\.venv\Scripts\python.exe backend/tests/test_part1.py
-.\.venv\Scripts\python.exe backend/tests/test_part2.py
-.\.venv\Scripts\python.exe backend/tests/test_part3.py
+.\.venv\Scripts\python.exe -m pytest backend/tests/test_storage_and_workflow.py backend/tests/test_engines_part1.py backend/tests/test_ml_engines.py backend/tests/test_platform_api.py backend/tests/test_benchmark_dabench.py backend/tests/test_agentic_research.py -v
 ```
