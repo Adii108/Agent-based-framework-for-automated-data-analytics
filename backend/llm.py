@@ -132,24 +132,27 @@ def invoke_llm(
     candidates = [primary] + [m for m in GROQ_FALLBACK_MODELS if m != primary]
 
     last_exc: Exception | None = None
-    for idx, candidate in enumerate(candidates):
-        llm = get_llm(temperature=temperature, max_tokens=max_tokens, model_name=candidate)
-        start = time.perf_counter()
-        try:
-            response = _invoke_with_transient_retry(llm, payload)
-            elapsed_ms = (time.perf_counter() - start) * 1000.0
-            _record_usage(response, elapsed_ms, candidate)
-            content = getattr(response, "content", response)
-            return str(content).strip()
-        except RateLimitError as exc:
-            last_exc = exc
-            logger.warning("Model '%s' rate-limited (429); failing over to next model (%s/%s)", candidate, idx + 1, len(candidates))
-            continue
-        except Exception as exc:
-            last_exc = exc
-            if idx + 1 < len(candidates) and "rate_limit" in str(exc).lower():
+    for round_idx in range(2):
+        for idx, candidate in enumerate(candidates):
+            llm = get_llm(temperature=temperature, max_tokens=max_tokens, model_name=candidate)
+            start = time.perf_counter()
+            try:
+                response = _invoke_with_transient_retry(llm, payload)
+                elapsed_ms = (time.perf_counter() - start) * 1000.0
+                _record_usage(response, elapsed_ms, candidate)
+                content = getattr(response, "content", response)
+                return str(content).strip()
+            except RateLimitError as exc:
+                last_exc = exc
+                logger.warning("Model '%s' rate-limited (429); failing over (%s/%s, round %s)", candidate, idx + 1, len(candidates), round_idx + 1)
                 continue
-            raise
+            except Exception as exc:
+                last_exc = exc
+                if (idx + 1 < len(candidates) or round_idx == 0) and "rate_limit" in str(exc).lower():
+                    continue
+                raise
+        if round_idx == 0:
+            time.sleep(9.0)
 
     assert last_exc is not None
     raise last_exc

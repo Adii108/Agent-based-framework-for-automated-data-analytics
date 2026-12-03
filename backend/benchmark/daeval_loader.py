@@ -137,3 +137,38 @@ def sync_daeval_dataset(
         "tables_synced": downloaded,
         "errors": errors,
     }
+
+
+def select_stratified_daeval_items(
+    total: int = 18,
+    seed: int = 42,
+) -> list[dict[str, Any]]:
+    """Select a stratified sample balanced across difficulty levels (easy, medium, hard)."""
+    import random
+
+    items = load_daeval_items()
+    if not items:
+        return []
+    rng = random.Random(seed)
+    by_level: dict[str, list[dict[str, Any]]] = {"easy": [], "medium": [], "hard": []}
+    for it in items:
+        lvl = str(it.get("level", "")).lower()
+        by_level.setdefault(lvl, []).append(it)
+
+    for grp in by_level.values():
+        rng.shuffle(grp)
+
+    selected: list[dict[str, Any]] = []
+    levels_order = ["easy", "medium", "hard"]
+    idx = 0
+    while len(selected) < min(total, len(items)):
+        progressed = False
+        for lvl in levels_order:
+            grp = by_level.get(lvl, [])
+            if idx < len(grp) and len(selected) < total:
+                selected.append(grp[idx])
+                progressed = True
+        if not progressed:
+            break
+        idx += 1
+    return selected

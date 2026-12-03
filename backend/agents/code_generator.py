@@ -81,6 +81,7 @@ def generate_python_code(
     data_context: DataProfile | dict[str, Any],
     prior_outputs: dict[str, Any] | None = None,
     privacy_mode: PrivacyMode = "STRICT",
+    model_name: str | None = None,
 ) -> str:
     """Synthesize Python/Pandas code for an analytical PlanStep via Groq LLM, with template fallback."""
     from backend.tools.sandbox import generate_code_for_step
@@ -108,6 +109,7 @@ def generate_python_code(
             ],
             temperature=0.0,
             max_tokens=1024,
+            model_name=model_name,
         )
         cleaned = strip_code_fences(code)
         if cleaned:
@@ -124,6 +126,7 @@ def repair_python_code(
     step: PlanStep,
     data_context: DataProfile | dict[str, Any],
     privacy_mode: PrivacyMode = "STRICT",
+    model_name: str | None = None,
 ) -> str:
     """Repair a failed Python analytical script using traceback feedback."""
     from backend.tools.sandbox import generate_code_for_step
@@ -152,6 +155,7 @@ def repair_python_code(
             ],
             temperature=0.0,
             max_tokens=1024,
+            model_name=model_name,
         )
         cleaned = strip_code_fences(code)
         if cleaned:

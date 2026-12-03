@@ -20,9 +20,34 @@ from backend.tools.profiler import profile_dataframe
 from backend.tools.sandbox import execute_sandboxed_code
 
 
+def _compact_schema(sanitized_profile: dict[str, Any]) -> dict[str, Any]:
+    """Token-efficient schema summary preserving privacy constraints cleanly."""
+    cols_out: dict[str, Any] = {}
+    for cname, cm in list((sanitized_profile.get("columns") or {}).items())[:35]:
+        entry: dict[str, Any] = {
+            "dtype": cm.get("dtype"),
+            "type": cm.get("semantic_type"),
+            "nulls": cm.get("null_count"),
+            "unique": cm.get("unique_count"),
+        }
+        if cm.get("stats"):
+            entry["stats"] = cm["stats"]
+        if sanitized_profile.get("privacy_mode") != "STRICT" and cm.get("sample_summary"):
+            entry["samples"] = cm["sample_summary"][:4]
+        cols_out[cname] = entry
+    return {
+        "rows": sanitized_profile.get("row_count"),
+        "cols": sanitized_profile.get("column_count"),
+        "privacy_mode": sanitized_profile.get("privacy_mode", "STRICT"),
+        "columns": cols_out,
+    }
+
+
 def _build_question_prompt(item: dict[str, Any], sanitized_profile: dict[str, Any]) -> str:
+    compact = _compact_schema(sanitized_profile)
     return (
-        f"Dataset Schema & Metadata:\n{json.dumps(sanitized_profile, default=str)}\n\n"
+        f"Dataset Schema ({compact['rows']} rows x {compact['cols']} cols, {compact['privacy_mode']} privacy):\n"
+        f"{json.dumps(compact['columns'], default=str)}\n\n"
         f"Question: {item['question']}\n"
         f"Constraints: {item.get('constraints', '')}\n"
         f"Required Output Format (follow EXACTLY, preserving @tag[...] syntax): {item.get('format', '')}\n"
@@ -33,6 +58,7 @@ def _synthesize_closed_form(
     item: dict[str, Any],
     computed_output: Any,
     stdout: str,
+    model_name: str = GROQ_MODEL,
 ) -> str:
     """Use LLM to format sandbox-computed values into exact @tag[val] DAEval closed-form string."""
     prompt = (
@@ -47,7 +73,7 @@ def _synthesize_closed_form(
         "2. Strictly follow rounding/precision specified in Constraints.\n"
         "3. Do NOT fabricate any number not computed in Result or Stdout."
     )
-    return invoke_llm(prompt, temperature=0.0, max_tokens=256).strip()
+    return invoke_llm(prompt, temperature=0.0, max_tokens=256, model_name=model_name).strip()
 
 
 def run_baseline_simple_llm(
@@ -136,7 +162,7 @@ def run_baseline_react_tool(
 
     if not final_text and exec_ok:
         try:
-            final_text = _synthesize_closed_form(item, last_result, last_stdout)
+            final_text = _synthesize_closed_form(item, last_result, last_stdout, model_name=model_name)
         except Exception as exc:
             err = str(exc)
 
@@ -179,7 +205,10 @@ def run_baseline_autoanalytics(
     }
     step = {
         "id": 1,
-        "objective": f"{item['question']} (Constraints: {item.get('constraints', '')})",
+        "objective": (
+            f"{item['question']} | Constraints: {item.get('constraints', '')} | "
+            f"Store every required answer key cleanly in `result` matching format: {item.get('format', '')}"
+        ),
         "operation": "analyze",
         "required_data": list((profile.get("columns") or {}).keys()),
         "expected_output": item.get("format", "JSON dict with computed numeric answers"),
@@ -191,6 +220,7 @@ def run_baseline_autoanalytics(
             task_spec=task_spec,
             data_context=sanitized,
             privacy_mode=privacy_mode,
+            model_name=model_name,
         )
         exec_attempted = True
         rec = execute_sandboxed_code(code, df, step_id=1, use_subprocess=True)
@@ -202,12 +232,15 @@ def run_baseline_autoanalytics(
                 step=step,
                 data_context=sanitized,
                 privacy_mode=privacy_mode,
+                model_name=model_name,
             )
             rec = execute_sandboxed_code(code, df, step_id=2, use_subprocess=True)
 
         if rec.get("success"):
             exec_ok = True
-            final_text = _synthesize_closed_form(item, rec.get("result"), rec.get("stdout", ""))
+            final_text = _synthesize_closed_form(
+                item, rec.get("result"), rec.get("stdout", ""), model_name=model_name
+            )
             ver = verify_narrative_numbers(
                 final_text,
                 evidence=[{"metric_name": "sandbox_result", "metric_value": rec.get("result")}],
