@@ -11,10 +11,8 @@ RUN pip install --upgrade pip && pip install -r requirements.txt
 
 COPY backend/ ./backend/
 COPY frontend/ ./frontend/
-COPY scripts/ ./scripts/
-COPY data/sample_ecommerce.csv ./data/sample_ecommerce.csv
 
-RUN mkdir -p data/uploads
+RUN mkdir -p data/uploads data/datasets data/experiments
 
 EXPOSE 8000
 

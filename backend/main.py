@@ -606,6 +606,15 @@ from backend.platform_api import platform_router
 app.include_router(platform_router)
 
 
+@app.middleware("http")
+async def _no_cache_frontend_assets(request, call_next):
+    response = await call_next(request)
+    if request.url.path in ("/", "/index.html", "/index.css", "/app.js"):
+        response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
 # ── Static Frontend Mounting ──────────────────────────────────────
 
 frontend_dir = os.path.join(os.path.dirname(os.path.dirname(__file__)), "frontend")
