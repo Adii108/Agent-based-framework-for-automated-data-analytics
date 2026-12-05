@@ -18,9 +18,10 @@ from backend.storage.database import PlatformStore
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run controlled InfiAgent-DABench comparative study.")
-    parser.add_argument("--questions", type=int, default=15, help="Stratified number of DAEval questions (max 257).")
+    parser.add_argument("--questions", type=int, default=50, help="Stratified number of DAEval questions (max 257).")
     parser.add_argument("--seed", type=int, default=42, help="Random seed for stratified selection.")
-    parser.add_argument("--model", type=str, default="openai/gpt-oss-120b", help="Groq model identifier.")
+    parser.add_argument("--model", type=str, default="qwen/qwen3.8-27b", help="Groq model identifier.")
+    parser.add_argument("--no-standard", action="store_true", help="Skip STANDARD privacy ablation arm.")
     parser.add_argument("--output-dir", type=str, default="eval_outputs", help="Directory for JSON/CSV artifacts.")
     parser.add_argument("--db", type=str, default="data/autoanalytics_platform.db", help="SQLite store path.")
     args = parser.parse_args()
@@ -32,6 +33,7 @@ def main() -> None:
         seed=args.seed,
         model_name=args.model,
         output_dir=args.output_dir,
+        include_standard_ablation=not args.no_standard,
     )
     print(f"Saved JSON: {res['json_path']}")
     print(f"Saved CSV:  {res['csv_path']}")

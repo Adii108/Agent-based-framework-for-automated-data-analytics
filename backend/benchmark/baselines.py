@@ -265,6 +265,148 @@ def run_baseline_autoanalytics(
     }
 
 
+INFIAGENT_ZERO_SHOT_PROMPT = (
+    "Answer the following data analysis question as best you can using Python (`df`, `pd`, `np`, `scipy`, `sklearn`).\n"
+    "The dataset `{file_name}` is pre-loaded in scope as pandas DataFrame `df`.\n"
+    "At each step, write your reasoning and either a ```python ... ``` code block to inspect/compute on `df`, OR write `Final Answer: ...` once computed.\n"
+    "After executing your ```python ... ``` block, the sandbox returns `Observation: <stdout/result>`.\n\n"
+    "Question: {instruction}\n"
+    "Dataset `{file_name}` schema ({rows} rows x {cols} cols): {schema}\n"
+    "{agent_scratchpad}"
+)
+
+INFIAGENT_REFORMAT_DEMONS = """\\Format{{
+@shapiro_wilk_statistic[test_statistic]
+@shapiro_wilk_p_value[p_value]
+where "test_statistic" is a number between 0 and 1 representing the Shapiro-Wilk test statistic. Rounding off the answer to two decimal places.
+where "p_value" is a number between 0 and 1 representing the p-value from the Shapiro-Wilk test. Rounding off the answer to four decimal places.
+}}
+\\Answer{{
+@shapiro_wilk_statistic[0.56]
+@shapiro_wilk_p_value[0.0002]
+}}
+
+\\Format{{
+@total_votes_outliers_num[outlier_num]
+where "outlier_num" is an integer representing the number of values considered outliers in the 'total_votes' column.
+}}
+\\Answer{{
+@total_votes_outliers_num[10]
+}}"""
+
+INFIAGENT_REFORMAT_TEMPLATE = (
+    "You should strictly follow the output requirements in the Format part. Here're some examples:\n"
+    "{demons}.\n"
+    "Your answer should contain all the \"@answer_name[answer]\" in the order mentioned, each \"answer\" should be in the range of value as required.\n"
+    "The format requirements of this question is:\n"
+    "{format}. Please give your answer:"
+)
+
+
+def run_baseline_infiagent_official(
+    item: dict[str, Any],
+    df: pd.DataFrame,
+    profile: dict[str, Any],
+    model_name: str = GROQ_MODEL,
+    max_iterations: int = 5,
+) -> dict[str, Any]:
+    """Official InfiAgent (DA-Agent) Two-Stage Pipeline:
+    Stage 1: ZeroShotReactPrompt + python_code_sandbox ReAct loop (with full local schema/samples as in DA-Agent eval.py).
+    Stage 2: reformat.py LLM formatter mapping Final Answer -> @answer_name[value].
+    """
+    import re as _re
+
+    reset_usage_tracker()
+    t0 = time.perf_counter()
+    full_profile = sanitize_data_profile(profile, mode="FULL")
+    compact = _compact_schema(full_profile)
+    instruction = f"{item['question']}\nConstraints: {item.get('constraints', '')}"
+    scratchpad = ""
+    raw_final_answer = ""
+    exec_attempted = False
+    exec_ok = False
+    repair_attempted = False
+    last_stdout = ""
+    last_result: Any = None
+    err = ""
+
+    for step_idx in range(max_iterations):
+        prompt = INFIAGENT_ZERO_SHOT_PROMPT.format(
+            instruction=instruction,
+            file_name=item.get("file_name", "dataset.csv"),
+            rows=compact["rows"],
+            cols=compact["cols"],
+            schema=json.dumps(compact["columns"], default=str),
+            agent_scratchpad=scratchpad,
+        )
+        try:
+            reply = invoke_llm(prompt, temperature=0.0, max_tokens=700, model_name=model_name)
+        except Exception as exc:
+            err = str(exc)
+            break
+
+        # Truncate hallucinated Observation if model emitted one
+        if "Observation:" in reply:
+            reply = reply.split("Observation:", 1)[0].strip()
+
+        if "Final Answer:" in reply and "```python" not in reply:
+            raw_final_answer = reply.split("Final Answer:", 1)[1].strip()
+            break
+
+        code_match = _re.search(r"```python\s*(.*?)```", reply, flags=_re.DOTALL)
+        if code_match:
+            code = code_match.group(1).strip()
+            # Support DA-Agent habits of calling pd.read_csv('file.csv') directly
+            code_exec = _re.sub(r"pd\.read_csv\([^)]*\)", "df.copy()", code)
+            exec_attempted = True
+            rec = execute_sandboxed_code(code_exec, df, step_id=step_idx + 1, use_subprocess=True)
+            if rec.get("success"):
+                exec_ok = True
+                last_result = rec.get("result")
+                last_stdout = rec.get("stdout", "")
+                obs = (last_stdout or str(last_result) or "Executed cleanly.")[:800]
+            else:
+                repair_attempted = True
+                obs = f"Error: {rec.get('error_message', 'Execution error')}"[:500]
+            scratchpad += f"{reply}\nObservation: {obs}\nThought:\n"
+        elif "Final Answer:" in reply:
+            raw_final_answer = reply.split("Final Answer:", 1)[1].strip()
+            break
+        else:
+            raw_final_answer = reply.strip()
+            break
+
+    # Stage 2: Official InfiAgent reformat.py pass
+    final_text = ""
+    if not raw_final_answer and exec_ok:
+        raw_final_answer = f"Result={last_result}\nStdout={last_stdout[:800]}"
+    if raw_final_answer:
+        try:
+            reformat_msgs = (
+                f"Question: {item['question']}\n"
+                f"Agent Response: {raw_final_answer}\n\n"
+                + INFIAGENT_REFORMAT_TEMPLATE.format(
+                    demons=INFIAGENT_REFORMAT_DEMONS,
+                    format=item.get("format", ""),
+                )
+            )
+            final_text = invoke_llm(reformat_msgs, temperature=0.0, max_tokens=256, model_name=model_name).strip()
+        except Exception as exc:
+            err = err or str(exc)
+
+    usage = get_usage_snapshot()
+    return {
+        "response_text": final_text,
+        "execution_attempted": exec_attempted,
+        "execution_success": exec_ok,
+        "repair_attempted": repair_attempted,
+        "evidence_grounded": exec_ok,
+        "latency_sec": round(time.perf_counter() - t0, 3),
+        "total_tokens": usage.get("total_tokens", 0),
+        "error": err,
+    }
+
+
 def evaluate_item_with_baseline(
     item: dict[str, Any],
     baseline_name: str,
@@ -281,6 +423,8 @@ def evaluate_item_with_baseline(
         run_out = run_baseline_simple_llm(item, df, sanitized, model_name=model_name)
     elif baseline_name == "react_tool":
         run_out = run_baseline_react_tool(item, df, sanitized, model_name=model_name)
+    elif baseline_name == "infiagent_official":
+        run_out = run_baseline_infiagent_official(item, df, profile, model_name=model_name)
     elif baseline_name == "autoanalytics":
         run_out = run_baseline_autoanalytics(item, df, profile, privacy_mode=privacy_mode, model_name=model_name)
     else:

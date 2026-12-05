@@ -44,17 +44,20 @@ def run_daeval_benchmark(
         raise RuntimeError("No DAEval items loaded. Sync InfiAgent-DABench first.")
 
     results: list[dict[str, Any]] = []
-    for item in items:
+    for idx, item in enumerate(items, 1):
         if not item.get("table_cached") and item.get("file_name"):
             ensure_table_csv(item["file_name"])
-        results.append(
-            evaluate_item_with_baseline(
-                item,
-                baseline_name=baseline_name,
-                privacy_mode=privacy_mode,
-                model_name=model_name,
-            )
+        rec = evaluate_item_with_baseline(
+            item,
+            baseline_name=baseline_name,
+            privacy_mode=privacy_mode,
+            model_name=model_name,
         )
+        if baseline_name == "infiagent_official":
+            rec["privacy_compliant"] = False
+        results.append(rec)
+        if idx % 10 == 0 or idx == len(items):
+            print(f"[{baseline_name}/{privacy_mode}] {idx}/{len(items)} done (last id={item['id']} abq={rec['is_exact_abq']})", flush=True)
 
     metrics = compute_separated_benchmark_metrics(results)
     final_name = run_name or f"daeval_{baseline_name}_n{len(results)}"
@@ -72,16 +75,17 @@ def run_daeval_benchmark(
 
 def run_comparative_study(
     store: PlatformStore,
-    total_questions: int = 18,
+    total_questions: int = 50,
     seed: int = 42,
-    model_name: str = "openai/gpt-oss-120b",
+    model_name: str = "qwen/qwen3.8-27b",
     output_dir: str = "eval_outputs",
+    include_standard_ablation: bool = True,
 ) -> dict[str, Any]:
     """Execute controlled comparative study on stratified DAEval questions across:
     1. Baseline A: Simple LLM (schema-only, no Python execution)
-    2. Baseline B: Tool-Using ReAct (InfiAgent-style Python loop, STRICT privacy)
+    2. Baseline B: InfiAgent Official DA-Agent (ZeroShotReactPrompt + python_code_sandbox + reformat.py)
     3. Baseline C1: AutoAnalytics Modular Agent (STRICT privacy)
-    4. Baseline C2: AutoAnalytics Modular Agent (STANDARD privacy ablation)
+    4. Baseline C2: AutoAnalytics Modular Agent (STANDARD privacy ablation, optional)
     """
     ensure_daeval_metadata()
     items = select_stratified_daeval_items(total=total_questions, seed=seed)
@@ -94,13 +98,20 @@ def run_comparative_study(
             it["table_cached"] = True
 
     arms: list[tuple[str, str, PrivacyMode, str]] = [
-        ("Baseline A (Simple LLM, Schema-Only)", "simple_llm", "STRICT", f"study_simple_llm_n{len(items)}"),
-        ("Baseline B (ReAct Python Tool Agent — InfiAgent-style)", "react_tool", "STRICT", f"study_react_tool_n{len(items)}"),
-        ("Baseline C1 (AutoAnalytics Modular, STRICT)", "autoanalytics", "STRICT", f"study_autoanalytics_strict_n{len(items)}"),
-        ("Baseline C2 (AutoAnalytics Modular, STANDARD)", "autoanalytics", "STANDARD", f"study_autoanalytics_standard_n{len(items)}"),
+        ("Simple LLM (Schema-Only)", "simple_llm", "STRICT", f"study_simple_llm_n{len(items)}"),
+        ("InfiAgent (Official DA-Agent · ZeroShotReact + Reformat)", "infiagent_official", "FULL", f"study_infiagent_official_n{len(items)}"),
+        ("AutoAnalytics (Modular Agentic · STRICT Privacy)", "autoanalytics", "STRICT", f"study_autoanalytics_strict_n{len(items)}"),
     ]
+    if include_standard_ablation:
+        arms.append(
+            ("AutoAnalytics (Modular Agentic · STANDARD Privacy)", "autoanalytics", "STANDARD", f"study_autoanalytics_standard_n{len(items)}")
+        )
 
     runs: list[dict[str, Any]] = []
+    os.makedirs(output_dir, exist_ok=True)
+    json_path = os.path.join(output_dir, "daeval_comparative_results.json")
+    csv_path = os.path.join(output_dir, "daeval_comparative_summary.csv")
+
     for label, bname, priv, rname in arms:
         run_rec = run_daeval_benchmark(
             store=store,
@@ -112,10 +123,9 @@ def run_comparative_study(
         )
         run_rec["arm_label"] = label
         runs.append(run_rec)
-
-    os.makedirs(output_dir, exist_ok=True)
-    json_path = os.path.join(output_dir, "daeval_comparative_results.json")
-    csv_path = os.path.join(output_dir, "daeval_comparative_summary.csv")
+        # Incremental checkpoint after each arm completes
+        with open(json_path, "w", encoding="utf-8") as f:
+            json.dump({"partial": True, "runs": runs}, f, indent=2, default=str)
 
     payload = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -137,7 +147,7 @@ def run_comparative_study(
         w = csv.writer(f)
         w.writerow([
             "arm_label", "baseline_name", "privacy_mode", "model_name", "total_questions",
-            "ABQ", "PASQ", "UASQ", "ge_2_concepts_abq",
+            "ABQ", "PSAQ", "UASQ", "single_concept_abq", "ge_2_concepts_abq",
             "format_completion_rate", "execution_success_rate", "error_recovery_rate",
             "evidence_grounding_rate", "privacy_compliance_rate",
             "avg_latency_sec", "total_tokens", "avg_tokens_per_question", "failure_taxonomy",
@@ -147,7 +157,8 @@ def run_comparative_study(
             sysm = r["metrics"]["system_metrics"]
             w.writerow([
                 r["arm_label"], r["baseline_name"], r["privacy_mode"], r["model_name"], r["total_questions"],
-                off["ABQ"], off["PASQ"], off["UASQ"], off["ge_2_concepts_abq"],
+                off["ABQ"], off.get("PSAQ", off.get("PASQ")), off["UASQ"],
+                off.get("single_concept_abq", 0.0), off["ge_2_concepts_abq"],
                 sysm["format_completion_rate"], sysm["execution_success_rate"], sysm["error_recovery_rate"],
                 sysm["evidence_grounding_rate"], sysm["privacy_compliance_rate"],
                 sysm["avg_latency_sec"], sysm["total_tokens"], sysm["avg_tokens_per_question"],

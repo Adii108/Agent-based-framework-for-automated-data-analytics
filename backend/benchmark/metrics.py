@@ -104,19 +104,32 @@ def evaluate_accuracy_by_sub_question(results: list[dict[str, Any]]) -> float:
 
 
 def evaluate_accuracy_by_concept(results: list[dict[str, Any]]) -> dict[str, Any]:
-    """Compute official concept-wise ABQ and >=2 concepts ABQ."""
+    """Compute official concept-wise ABQ, single-concept ABQ, >=2 concepts ABQ, and count breakdown."""
     by_concept: dict[str, dict[str, int]] = {}
+    by_count: dict[int, dict[str, int]] = {}
+    single_total = 0
+    single_correct = 0
     ge2_total = 0
     ge2_correct = 0
     for r in results:
         concepts = r.get("concepts") or []
         ok = bool(r.get("correctness") and all(r["correctness"].values()))
+        c_cnt = len(concepts)
+        if c_cnt > 0:
+            cnt_bucket = by_count.setdefault(c_cnt, {"correct": 0, "total": 0})
+            cnt_bucket["total"] += 1
+            if ok:
+                cnt_bucket["correct"] += 1
         for c in concepts:
             bucket = by_concept.setdefault(str(c), {"correct": 0, "total": 0})
             bucket["total"] += 1
             if ok:
                 bucket["correct"] += 1
-        if len(concepts) >= 2:
+        if c_cnt == 1:
+            single_total += 1
+            if ok:
+                single_correct += 1
+        if c_cnt >= 2:
             ge2_total += 1
             if ok:
                 ge2_correct += 1
@@ -125,8 +138,15 @@ def evaluate_accuracy_by_concept(results: list[dict[str, Any]]) -> dict[str, Any
         c: round(v["correct"] / max(v["total"], 1), 4)
         for c, v in sorted(by_concept.items())
     }
+    count_scores = {
+        str(k): round(v["correct"] / max(v["total"], 1), 4)
+        for k, v in sorted(by_count.items())
+    }
     return {
         "by_concept": concept_scores,
+        "concept_count_accuracy": count_scores,
+        "single_concept_abq": round(single_correct / max(single_total, 1), 4) if single_total else 0.0,
+        "single_concept_count": single_total,
         "ge_2_concepts_abq": round(ge2_correct / max(ge2_total, 1), 4) if ge2_total else 0.0,
         "ge_2_concepts_count": ge2_total,
     }
@@ -137,17 +157,31 @@ def compute_separated_benchmark_metrics(results: list[dict[str, Any]]) -> dict[s
     n = len(results)
     if n == 0:
         return {
-            "official_daeval": {"ABQ": 0.0, "PASQ": 0.0, "UASQ": 0.0, "by_concept": {}, "ge_2_concepts_abq": 0.0},
+            "official_daeval": {
+                "ABQ": 0.0,
+                "PSAQ": 0.0,
+                "PASQ": 0.0,
+                "UASQ": 0.0,
+                "by_concept": {},
+                "concept_count_accuracy": {},
+                "single_concept_abq": 0.0,
+                "ge_2_concepts_abq": 0.0,
+            },
             "system_metrics": {},
             "failure_taxonomy": {},
         }
 
     concept_stats = evaluate_accuracy_by_concept(results)
+    psaq = evaluate_accuracy_proportional_by_sub_question_adjusted(results)
     official = {
         "ABQ": evaluate_accuracy_by_question(results),
-        "PASQ": evaluate_accuracy_proportional_by_sub_question_adjusted(results),
+        "PSAQ": psaq,
+        "PASQ": psaq,
         "UASQ": evaluate_accuracy_by_sub_question(results),
         "by_concept": concept_stats["by_concept"],
+        "concept_count_accuracy": concept_stats["concept_count_accuracy"],
+        "single_concept_abq": concept_stats["single_concept_abq"],
+        "single_concept_count": concept_stats["single_concept_count"],
         "ge_2_concepts_abq": concept_stats["ge_2_concepts_abq"],
         "ge_2_concepts_count": concept_stats["ge_2_concepts_count"],
     }
