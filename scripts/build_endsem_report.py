@@ -332,6 +332,9 @@ def build_html(d: dict[str, Any]) -> str:
     t_ai = d["tests"]["auto_vs_infi"]
     t_as = d["tests"]["auto_vs_simple"]
     sg = d["subgroup"]
+    diff_ai_pp = a_auto["abq_pct"] - a_infi["abq_pct"]
+    lat_speedup = a_infi["lat_mean"] / a_auto["lat_mean"]
+    tok_ratio = a_infi["tok_per_pass"] / a_auto["tok_per_pass"]
 
     k_tol = r"$10^{-6}$"
     k_ot2 = r"$O(T^2)$"
@@ -634,7 +637,7 @@ def build_html(d: dict[str, Any]) -> str:
 
     <div class="cover-abstract">
       <strong style="color:#0f766e;text-transform:uppercase;font-size:8.3pt;">Executive Abstract &mdash;</strong>
-      Conventional LLM-based data analysis frameworks exhibit three systemic defects: exposing raw tabular records to third-party inference providers, conflating syntax/protocol crashes with statistical validity, and emitting unverified narrative metrics disconnected from executed code. <strong>AutoAnalytics</strong> resolves these defects through a five-layer platform combining a three-panel Data Science Studio (adaptive workflow roadmap, transparent A&ndash;J stage workspaces, grounded AI analyst), a thread-safe WAL SQLite persistence engine (<code>PlatformStore</code>), an immutable data lineage pipeline (<code>v1_raw</code> &rarr; cleaned &rarr; engineered snapshots), leakage-free Scikit-Learn/XGBoost/Statsmodels experimentation, global/local SHAP explainability, and a decoupled AST-sandboxed execution core with targeted traceback repair and numeric claim verification (<code>verify_narrative_numbers</code>). Evaluated verbatim on a stratified sample of <strong>N = 50</strong> official InfiAgent-DABench (DAEval) problems (83 closed-form sub-questions), AutoAnalytics under <strong>STRICT zero-row privacy</strong> achieves <strong>{a_auto['abq_pct']:.2f}% ABQ</strong> ({a_auto['abq_k']}/50) and <strong>{a_auto['uasq_pct']:.2f}% UASQ</strong> ({a_auto['uasq_k']}/83), significantly surpassing the official InfiAgent <code>DA-Agent</code> pipeline (<strong>{a_infi['abq_pct']:.2f}% ABQ</strong>; exact McNemar {fmt_p_katex(t_ai['p_exact'])}) and schema-only LLM prompting (<strong>{a_simp['abq_pct']:.2f}% ABQ</strong>; {fmt_p_katex(t_as['p_exact'])}), while running 4.5&times; faster on average and enforcing 100% STRICT privacy compliance. Across all 21 active platform integration and unit tests, the full studio, ML, SHAP, API, and benchmark modules verify with <strong>21/21 passing</strong>.
+      Conventional LLM-based data analysis frameworks exhibit three systemic defects: exposing raw tabular records to third-party inference providers, conflating syntax/protocol crashes with statistical validity, and emitting unverified narrative metrics disconnected from executed code. <strong>AutoAnalytics</strong> resolves these defects through a five-layer platform combining a three-panel Data Science Studio (adaptive workflow roadmap, transparent A&ndash;J stage workspaces, grounded AI analyst), a thread-safe WAL SQLite persistence engine (<code>PlatformStore</code>), an immutable data lineage pipeline (<code>v1_raw</code> &rarr; cleaned &rarr; engineered snapshots), leakage-free Scikit-Learn/XGBoost/Statsmodels experimentation, global/local SHAP explainability, and a decoupled AST-sandboxed execution core with targeted traceback repair and numeric claim verification (<code>verify_narrative_numbers</code>). Evaluated verbatim on a stratified sample of <strong>N = 50</strong> official InfiAgent-DABench (DAEval) problems (83 closed-form sub-questions), AutoAnalytics under <strong>STRICT zero-row privacy</strong> achieves <strong>{a_auto['abq_pct']:.2f}% ABQ</strong> ({a_auto['abq_k']}/50) and <strong>{a_auto['uasq_pct']:.2f}% UASQ</strong> ({a_auto['uasq_k']}/83), significantly surpassing the official InfiAgent <code>DA-Agent</code> pipeline (<strong>{a_infi['abq_pct']:.2f}% ABQ</strong>; 0 upstream LLM aborts after plain-text guard recovery; exact McNemar {fmt_p_katex(t_ai['p_exact'])}) and schema-only LLM prompting (<strong>{a_simp['abq_pct']:.2f}% ABQ</strong>; {fmt_p_katex(t_as['p_exact'])}), while running {lat_speedup:.1f}&times; faster on average and enforcing 100% STRICT privacy compliance. Across all 21 active platform integration and unit tests, the full studio, ML, SHAP, API, and benchmark modules verify with <strong>21/21 passing</strong>.
     </div>
 
     <div class="cover-kpis">
@@ -646,7 +649,7 @@ def build_html(d: dict[str, Any]) -> str:
       <div class="kpi-box">
         <div class="kpi-v">{a_auto['abq_pct']:.2f}% vs {a_infi['abq_pct']:.2f}%</div>
         <div class="kpi-l">DAEval Official ABQ</div>
-        <div class="kpi-s">+42.0 pp ({fmt_p_katex(t_ai['p_exact'])})</div>
+        <div class="kpi-s">+{diff_ai_pp:.1f} pp ({fmt_p_katex(t_ai['p_exact'])})</div>
       </div>
       <div class="kpi-box">
         <div class="kpi-v">100% STRICT</div>
@@ -1065,8 +1068,8 @@ To rigorously validate Objective <code>OBJ-6</code>, we implemented InfiAgent's 
       <td class="num"><strong>{a_infi['abq_pct']:.2f}%</strong> ({a_infi['abq_k']}/50) [{a_infi['ci_lo']:.1f}%, {a_infi['ci_hi']:.1f}%]</td>
       <td class="num">{a_infi['psaq_pct']:.2f}%</td>
       <td class="num">{a_infi['uasq_pct']:.2f}% ({a_infi['uasq_k']}/83)</td>
-      <td class="num">81.3% (13/16)</td>
-      <td class="num">26.0%</td>
+      <td class="num">{a_infi['sys']['execution_success_rate']*100:.1f}% ({a_infi['exec_suc']}/{a_infi['exec_att']})</td>
+      <td class="num">{a_infi['sys']['evidence_grounding_rate']*100:.1f}%</td>
       <td class="num neg">{a_infi['lat_mean']:.2f}s ({a_infi['lat_med']:.2f}s)</td>
       <td class="num neg">{a_infi['tok_per_pass']:,.0f}</td>
     </tr>
@@ -1083,18 +1086,18 @@ To rigorously validate Objective <code>OBJ-6</code>, we implemented InfiAgent's 
   </tbody>
 </table>
 <p>
-Exact two-sided paired McNemar binomial tests confirm AutoAnalytics outperforms InfiAgent Official with <strong>21 discordant wins and 0 losses</strong> (+42.0 pp ABQ, {fmt_p_katex(t_ai['p_exact'])}) and outperforms Simple LLM with <strong>15 discordant wins vs. 1 loss</strong> (+28.0 pp, {fmt_p_katex(t_as['p_exact'])}). Crucially, restricting evaluation strictly to the <strong>$n = 17$ non-<code>llm_error</code> subgroup</strong> where InfiAgent completed without upstream API aborts confirms AutoAnalytics retains a decisive analytical coding lead: <strong>{sg['autoanalytics']['n17_pct']:.2f}% vs. {sg['infiagent_official']['n17_pct']:.2f}% ABQ</strong> (4 wins / 0 losses) and doubles sub-question accuracy (<strong>{sg['autoanalytics']['n17_uasq']:.2f}% vs. {sg['infiagent_official']['n17_uasq']:.2f}% UASQ</strong>).
+Exact two-sided paired McNemar binomial tests confirm AutoAnalytics outperforms InfiAgent Official with <strong>{t_ai['a_only']} discordant wins vs. {t_ai['b_only']} losses</strong> (+{diff_ai_pp:.1f} pp ABQ, {fmt_p_katex(t_ai['p_exact'])}) and outperforms Simple LLM with <strong>{t_as['a_only']} discordant wins vs. {t_as['b_only']} loss</strong> (+28.0 pp, {fmt_p_katex(t_as['p_exact'])}). Crucially, plain-text <code>SystemMessage</code> guards + <code>tool_use_failed</code> Python recovery in <code>backend/llm.py</code> eliminated all upstream LLM aborts (0/50 errors, 48/50 sandboxed attempts), confirming AutoAnalytics's lead strictly on execution quality (<strong>{sg['autoanalytics']['n16_pct']:.2f}% [26/48] vs. {sg['infiagent_official']['n16_pct']:.2f}% [16/48]</strong> on sandbox-attempted tasks), latency ({lat_speedup:.1f}&times; faster), and token efficiency ({tok_ratio:.1f}&times; cheaper per verified pass).
 </p>
 
 <div class="fig-box">
   {svg_overall_bars(d['arms'])}
-  <div class="fig-cap"><strong>Figure 6.1: Overall Accuracy, Complexity &amp; Privacy Comparison (N = 50).</strong> AutoAnalytics doubles overall ABQ over schema-only prompting and more than quadruples InfiAgent's exact score while maintaining 100% STRICT privacy.</div>
+  <div class="fig-cap"><strong>Figure 6.1: Overall Accuracy, Complexity &amp; Privacy Comparison (N = 50).</strong> AutoAnalytics outperforms both non-executing LLM prompting (+28.0 pp) and InfiAgent ReAct (+18.0 pp) while maintaining 100% STRICT zero-row privacy.</div>
 </div>
 
 <h2>6.3 Difficulty, Concept Scaling, Privacy Ablation &amp; Pareto Efficiency</h2>
 <div class="fig-box">
   {svg_difficulty_and_concepts(d['arms'], d['concepts_order'], d['concept_counts'])}
-  <div class="fig-cap"><strong>Figure 6.2: Stratified Difficulty &amp; 7-Concept Breakdown.</strong> AutoAnalytics maintains 76.5% (Easy), 58.8% (Medium), and 25.0% (Hard) ABQ, outperforming baselines across every analytical domain except the shared 0/3 Machine Learning gap diagnosed in Chapter 8.</div>
+  <div class="fig-cap"><strong>Figure 6.2: Stratified Difficulty &amp; 7-Concept Breakdown.</strong> AutoAnalytics maintains 76.5% (Easy) and 58.8% (Medium) ABQ, outperforming baselines sharply on Correlation (50.0% vs. 0.0%) and Distribution (45.5% vs. 9.1%) while sharing the 0/3 Machine Learning gap diagnosed in Chapter 8.</div>
 </div>
 
 <div class="tbl-cap">Table 6.2: Controlled Privacy-Mode &amp; ReAct Protocol Ablation (N = 15 Stratified Questions, <code>openai/gpt-oss-120b</code>)</div>
@@ -1116,12 +1119,12 @@ Exact two-sided paired McNemar binomial tests confirm AutoAnalytics outperforms 
   </tbody>
 </table>
 <p>
-Table 6.2 directly resolves Objectives <code>OBJ-1</code> and <code>OBJ-6</code>: <strong>STRICT zero-row privacy (46.67% ABQ, 51.85% UASQ) equals or exceeds STANDARD 5-row exposure (40.00% ABQ, 51.85% UASQ)</strong> while eliminating sample-row literal overfitting on multi-concept prompts, and under OpenAI Harmony weights InfiAgent's ReAct scaffold aborted on 15/15 tasks (<code>tool_use_failed</code>), validating decoupled <code>SystemMessage</code> codegen. Figure 6.3 further shows AutoAnalytics strictly dominating InfiAgent on the accuracy-latency Pareto frontier (4.5&times; faster mean latency, half the tokens per verified pass).
+Table 6.2 directly resolves Objectives <code>OBJ-1</code> and <code>OBJ-6</code> with zero crashed runs (0/15 <code>llm_error</code> across all five arms): <strong>STRICT zero-row privacy (46.67% ABQ, 51.85% UASQ) outperforms InfiAgent FULL (33.33% ABQ, 29.63% UASQ), matched-privacy <code>react_tool STRICT</code> (13.33% ABQ), and STANDARD 5-row exposure (40.00% ABQ)</strong> while eliminating sample-row literal overfitting on multi-concept prompts. Figure 6.3 confirms AutoAnalytics strictly dominates InfiAgent on the accuracy-latency Pareto frontier ({lat_speedup:.1f}&times; faster mean latency, {tok_ratio:.1f}&times; fewer tokens per verified pass).
 </p>
 
 <div class="fig-box">
   {svg_pareto_and_failures(d['arms'])}
-  <div class="fig-cap"><strong>Figure 6.3: Latency-Accuracy Pareto Frontier &amp; Failure Taxonomy (N = 50).</strong> AutoAnalytics eliminates <code>llm_error</code> aborts completely and cuts <code>extraction_error</code> by 16&times;, isolating remaining losses cleanly to <code>execution_error</code> (10) and <code>value_mismatch</code> (12).</div>
+  <div class="fig-cap"><strong>Figure 6.3: Latency-Accuracy Pareto Frontier &amp; Failure Taxonomy (N = 50).</strong> With 0/50 <code>llm_error</code> aborts across all arms, AutoAnalytics cuts <code>value_mismatch</code> nearly in half (12 vs. 22) and cuts <code>extraction_error</code> 9&times; (1 vs. 9) relative to InfiAgent.</div>
 </div>
 
 <!-- ==================== CHAPTER 7 ==================== -->
@@ -1201,7 +1204,7 @@ AutoAnalytics packages deterministically via <code>Dockerfile</code> (<code>pyth
 <h1 class="ch-title">Chapter 8: Conclusion, Limitations, Future Scope &amp; References</h1>
 <h2>8.1 Synthesis of Achievements</h2>
 <p>
-AutoAnalytics fulfills every stated project objective: it transforms fragile, privacy-leaky LLM scripts into a unified, stateful analytical studio and statistically validated autonomous research agent. Across 150 controlled DAEval trials, AutoAnalytics proves that schema-only <code>STRICT</code> privacy does not sacrifice accuracy&mdash;achieving <strong>54.00% ABQ (+42.0 pp over InfiAgent Official, {fmt_p_katex(t_ai['p_exact'])})</strong>, 100% zero-row LLM privacy compliance, 80.0% grounded sandbox execution, 4.5&times; faster mean latency, and 21/21 passing active platform integration tests.
+AutoAnalytics fulfills every stated project objective: it transforms fragile, privacy-leaky LLM scripts into a unified, stateful analytical studio and statistically validated autonomous research agent. Across 150 controlled DAEval trials with zero API-protocol aborts across all arms, AutoAnalytics proves that schema-only <code>STRICT</code> privacy does not sacrifice accuracy&mdash;achieving <strong>{a_auto['abq_pct']:.2f}% ABQ (+{diff_ai_pp:.1f} pp over InfiAgent Official at {a_infi['abq_pct']:.2f}%, {fmt_p_katex(t_ai['p_exact'])})</strong>, 100% zero-row LLM privacy compliance, 80.0% grounded sandbox execution, {lat_speedup:.1f}&times; faster mean latency, {tok_ratio:.1f}&times; fewer tokens per verified pass, and 21/21 passing active platform integration tests.
 </p>
 
 <h2>8.2 Diagnosed Limitations &amp; Future Engineering Scope</h2>

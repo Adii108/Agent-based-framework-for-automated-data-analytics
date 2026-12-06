@@ -7,6 +7,7 @@ import time
 from typing import Any
 
 import pandas as pd
+from langchain_core.messages import HumanMessage, SystemMessage
 
 from backend.agents.code_generator import generate_python_code, repair_python_code
 from backend.agents.evidence_validator import verify_narrative_numbers
@@ -138,7 +139,20 @@ def run_baseline_react_tool(
                 + "\nIf you need to compute answers in Python, respond ONLY with ```python ... ``` setting `result = {...}` and printing outputs.\n"
                 "Once you have verified results, respond ONLY with the final formatted `@tag[value]` answer string."
             )
-            reply = invoke_llm(prompt, temperature=0.0, max_tokens=700, model_name=model_name)
+            reply = invoke_llm(
+                [
+                    SystemMessage(
+                        content=(
+                            "Respond strictly in plain text. Wrap executable Python in ```python ... ``` markdown blocks "
+                            "or provide the requested `@tag[value]` answer. Never invoke native API tool_calls or function schemas."
+                        )
+                    ),
+                    HumanMessage(content=prompt),
+                ],
+                temperature=0.0,
+                max_tokens=700,
+                model_name=model_name,
+            )
             if "@" in reply and "[" in reply and "```python" not in reply:
                 final_text = reply
                 break
@@ -340,7 +354,20 @@ def run_baseline_infiagent_official(
             agent_scratchpad=scratchpad,
         )
         try:
-            reply = invoke_llm(prompt, temperature=0.0, max_tokens=700, model_name=model_name)
+            reply = invoke_llm(
+                [
+                    SystemMessage(
+                        content=(
+                            "Respond strictly in plain text. Wrap executable Python in ```python ... ``` markdown blocks "
+                            "or provide the requested `@tag[value]` answer. Never invoke native API tool_calls or function schemas."
+                        )
+                    ),
+                    HumanMessage(content=prompt),
+                ],
+                temperature=0.0,
+                max_tokens=700,
+                model_name=model_name,
+            )
         except Exception as exc:
             err = str(exc)
             break
@@ -390,7 +417,17 @@ def run_baseline_infiagent_official(
                     format=item.get("format", ""),
                 )
             )
-            final_text = invoke_llm(reformat_msgs, temperature=0.0, max_tokens=256, model_name=model_name).strip()
+            final_text = invoke_llm(
+                [
+                    SystemMessage(
+                        content="Output strictly plain text containing `@answer_name[value]`. Never invoke native API tool_calls."
+                    ),
+                    HumanMessage(content=reformat_msgs),
+                ],
+                temperature=0.0,
+                max_tokens=256,
+                model_name=model_name,
+            ).strip()
         except Exception as exc:
             err = err or str(exc)
 

@@ -7,8 +7,8 @@ import re
 import time
 from typing import Any
 
-from groq import APIConnectionError, APITimeoutError, InternalServerError, RateLimitError
-from langchain_core.messages import BaseMessage
+from groq import APIConnectionError, APITimeoutError, BadRequestError, InternalServerError, RateLimitError
+from langchain_core.messages import BaseMessage, HumanMessage, SystemMessage
 from langchain_groq import ChatGroq
 from tenacity import retry, retry_if_exception_type, stop_after_attempt, wait_exponential
 
@@ -115,6 +115,57 @@ def _invoke_with_transient_retry(llm: ChatGroq, payload: Any) -> Any:
     return llm.invoke(payload)
 
 
+_PLAIN_TEXT_SYSTEM_GUARD = (
+    "Respond strictly in plain text and standard markdown formatting (for example ```python ... ``` code blocks). "
+    "NEVER invoke native API tool_calls, function schemas, or Harmony tool tags."
+)
+
+
+def _with_plain_text_guard(payload: Any) -> Any:
+    """Wrap or prepend a plain-text SystemMessage guard so Groq tool-tuned weights do not trigger tool_use_failed."""
+    if isinstance(payload, str):
+        return [SystemMessage(content=_PLAIN_TEXT_SYSTEM_GUARD), HumanMessage(content=payload)]
+    if isinstance(payload, list):
+        has_guard = any(
+            isinstance(m, SystemMessage) and "tool_calls" in str(getattr(m, "content", "")).lower()
+            for m in payload
+        )
+        if has_guard:
+            return payload
+        return [SystemMessage(content=_PLAIN_TEXT_SYSTEM_GUARD)] + list(payload)
+    return payload
+
+
+def _extract_code_from_tool_use_error(exc: Exception) -> str | None:
+    """Recover generated Python/content if Groq 400 tool_use_failed returned valid code in failed_generation."""
+    body = getattr(exc, "body", None)
+    failed = ""
+    if isinstance(body, dict):
+        err_obj = body.get("error") if isinstance(body.get("error"), dict) else body
+        failed = str(err_obj.get("failed_generation") or "")
+    if not failed:
+        m = re.search(r"'failed_generation'\s*:\s*(['\"])(.*?)\1\s*[,}]", str(exc), flags=re.DOTALL)
+        if m:
+            failed = m.group(2)
+    if not failed:
+        return None
+    # Try parsing {"name": "python", "arguments": ...}
+    m_arg = re.search(r'"arguments"\s*:\s*(.*)\}\s*$', failed, flags=re.DOTALL)
+    if m_arg:
+        raw_arg = m_arg.group(1).strip()
+        try:
+            parsed = json.loads(raw_arg)
+            if isinstance(parsed, dict) and "code" in parsed:
+                raw_arg = str(parsed["code"])
+            elif isinstance(parsed, str):
+                raw_arg = parsed
+        except Exception:
+            raw_arg = raw_arg.strip('"').replace("\\n", "\n")
+        if raw_arg.strip():
+            return f"```python\n{raw_arg.strip()}\n```"
+    return None
+
+
 def invoke_llm(
     messages_or_prompt: list[BaseMessage] | Any,
     variables: dict[str, Any] | None = None,
@@ -122,7 +173,7 @@ def invoke_llm(
     max_tokens: int = 1024,
     model_name: str | None = None,
 ) -> str:
-    """Invoke Groq LLM with transient retry, automatic rate-limit model fallback, and token tracking."""
+    """Invoke Groq LLM with transient retry, tool_use_failed self-healing, rate-limit fallback, and token tracking."""
     payload = (
         messages_or_prompt.format_messages(**(variables or {}))
         if hasattr(messages_or_prompt, "format_messages")
@@ -142,6 +193,26 @@ def invoke_llm(
                 _record_usage(response, elapsed_ms, candidate)
                 content = getattr(response, "content", response)
                 return str(content).strip()
+            except BadRequestError as exc:
+                last_exc = exc
+                if "tool_use_failed" in str(exc).lower():
+                    logger.warning("Model '%s' hit tool_use_failed; retrying with plain-text guard.", candidate)
+                    guarded = _with_plain_text_guard(payload)
+                    try:
+                        start_g = time.perf_counter()
+                        resp_g = _invoke_with_transient_retry(llm, guarded)
+                        _record_usage(resp_g, (time.perf_counter() - start_g) * 1000.0, candidate)
+                        content_g = getattr(resp_g, "content", resp_g)
+                        return str(content_g).strip()
+                    except Exception as exc_g:
+                        last_exc = exc_g
+                        recovered = _extract_code_from_tool_use_error(exc_g) or _extract_code_from_tool_use_error(exc)
+                        if recovered:
+                            logger.warning("Recovered generated Python directly from failed_generation on '%s'.", candidate)
+                            return recovered
+                        if idx + 1 < len(candidates):
+                            continue
+                raise
             except RateLimitError as exc:
                 last_exc = exc
                 logger.warning("Model '%s' rate-limited (429); failing over (%s/%s, round %s)", candidate, idx + 1, len(candidates), round_idx + 1)

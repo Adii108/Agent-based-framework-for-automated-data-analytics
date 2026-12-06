@@ -278,8 +278,8 @@ def load_all_metrics() -> dict[str, Any]:
         })
     conn.close()
 
-    # Paired case studies
-    case_qids = [725, 179, 220, 552, 224, 361]
+    # Paired case studies (chosen cleanly across all failure/success regimes)
+    case_qids = [725, 179, 552, 75, 224, 361]
     cases = []
     for qid in case_qids:
         a = records_by_key["autoanalytics"][qid]
@@ -340,22 +340,22 @@ def svg_architecture_diagram() -> str:
   <rect x="192" y="40" width="215" height="68" rx="6" fill="#ffffff" stroke="#ef4444" stroke-width="1.4"/>
   <text x="299" y="59" text-anchor="middle" font-size="10.5" font-weight="700" fill="#991b1b">ZeroShotReactPrompt Loop</text>
   <text x="299" y="74" text-anchor="middle" font-size="9" fill="#475569">Interleaved Thought / Action / Input</text>
-  <text x="299" y="87" text-anchor="middle" font-size="8.8" fill="#b91c1c">Quadratic scratchpad growth (up to 7 steps)</text>
-  <text x="299" y="100" text-anchor="middle" font-size="8.8" fill="#b91c1c">66.0% abort on 400 tool_use_failed / 429</text>
+  <text x="299" y="87" text-anchor="middle" font-size="8.8" fill="#b91c1c">Quadratic scratchpad growth (up to 5 steps)</text>
+  <text x="299" y="100" text-anchor="middle" font-size="8.8" fill="#0f766e">Plain-text guard: 0% LLM protocol abort</text>
 
   <line x1="407" y1="74" x2="437" y2="74" stroke="#b91c1c" stroke-width="1.5" marker-end="url(#arrRed)"/>
 
   <rect x="441" y="45" width="175" height="58" rx="6" fill="#ffffff" stroke="#fca5a5" stroke-width="1.2"/>
   <text x="528" y="66" text-anchor="middle" font-size="10.5" font-weight="700" fill="#7f1d1d">python_code_sandbox</text>
   <text x="528" y="81" text-anchor="middle" font-size="9" fill="#475569">No AST pre-validator gate</text>
-  <text x="528" y="94" text-anchor="middle" font-size="9" fill="#475569">Obs appended back to LLM</text>
+  <text x="528" y="94" text-anchor="middle" font-size="9" fill="#475569">Exec: 66.7% (32/48 attempts)</text>
 
   <line x1="616" y1="74" x2="646" y2="74" stroke="#475569" stroke-width="1.5" marker-end="url(#arrDark)"/>
 
   <rect x="650" y="45" width="186" height="58" rx="6" fill="#ffffff" stroke="#fca5a5" stroke-width="1.2"/>
   <text x="743" y="66" text-anchor="middle" font-size="10.5" font-weight="700" fill="#7f1d1d">reformat.py + eval_closed_form</text>
   <text x="743" y="81" text-anchor="middle" font-size="9" fill="#475569">Secondary LLM JSON rewriter</text>
-  <text x="743" y="94" text-anchor="middle" font-size="9" fill="#b91c1c">ABQ: 12.00% | Format: 22.0%</text>
+  <text x="743" y="94" text-anchor="middle" font-size="9" fill="#b91c1c">ABQ: 36.00% | Format: 80.0%</text>
 
   <!-- Loopback arrow top -->
   <path d="M 528 103 L 528 134 L 299 134 L 299 111" fill="none" stroke="#b91c1c" stroke-width="1.2" stroke-dasharray="4,3" marker-end="url(#arrRed)"/>
@@ -514,7 +514,10 @@ def svg_difficulty_and_concepts(arms: dict[str, Any], concepts_order: list[str],
             lines.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{bw}" height="{bh:.1f}" rx="2" fill="{clr}"/>')
             lines.append(f'<text x="{bx + bw/2:.1f}" y="{by - 3.5:.1f}" text-anchor="middle" font-size="7.8" font-weight="700" fill="#1e293b">{val:.0f}%</text>')
         lines.append(f'<text x="{cx:.1f}" y="{ay0 + ah + 16}" text-anchor="middle" font-size="9.5" font-weight="600" fill="#334155">{lbl}</text>')
-    lines.append('<text x="166" y="274" text-anchor="middle" font-size="8.6" fill="#475569">AutoAnalytics holds >4x advantage on Hard (25.0% vs 6.3% / 0.0%)</text>')
+    lines.append(
+        f'<text x="166" y="274" text-anchor="middle" font-size="8.6" fill="#475569">'
+        f'AutoAnalytics leads Easy (+{arms["autoanalytics"]["levels"]["easy"]["pct"] - arms["infiagent_official"]["levels"]["easy"]["pct"]:.1f} pp) &amp; Medium (+{arms["autoanalytics"]["levels"]["medium"]["pct"] - arms["infiagent_official"]["levels"]["medium"]["pct"]:.1f} pp)</text>'
+    )
 
     # Panel B horizontal grouped bars for 7 concepts
     short_names = {
@@ -584,11 +587,11 @@ def svg_pareto_and_failures(arms: dict[str, Any]) -> str:
     lines.append(f'<line x1="{sx:.1f}" y1="{sy:.1f}" x2="{ax:.1f}" y2="{ay:.1f}" stroke="#0f766e" stroke-width="1.8" stroke-dasharray="5,3"/>')
     lines.append(f'<text x="{(sx+ax)/2 + 48:.1f}" y="{(sy+ay)/2 + 12:.1f}" font-size="8.5" font-weight="600" fill="#0f766e">Pareto Frontier</text>')
 
-    # Bubble size scaled by tokens/question (~1380 vs 1477 vs 3263)
+    # Bubble size scaled dynamically by tokens/question
     pts = [
-        (sx, sy, 8.5, "#64748b", "Simple LLM (26.0%, 2.78s)", 10, -8, "start"),
-        (ax, ay, 13.5, "#0f766e", "AutoAnalytics STRICT (54.0%, 8.24s)", 16, -2, "start"),
-        (ix, iy, 9.0, "#dc2626", "InfiAgent (12.0%, 37.14s)", -10, -14, "end"),
+        (sx, sy, 8.0, "#64748b", f"Simple LLM ({arms['simple_llm']['abq_pct']:.1f}%, {arms['simple_llm']['lat_mean']:.2f}s)", 10, -8, "start"),
+        (ax, ay, 11.5, "#0f766e", f"AutoAnalytics STRICT ({arms['autoanalytics']['abq_pct']:.1f}%, {arms['autoanalytics']['lat_mean']:.2f}s)", 14, -4, "start"),
+        (ix, iy, 13.5, "#dc2626", f"InfiAgent ({arms['infiagent_official']['abq_pct']:.1f}%, {arms['infiagent_official']['lat_mean']:.2f}s)", -14, -14, "end"),
     ]
     for cx, cy, r, clr, lbl, dx, dy, anc in pts:
         lines.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r}" fill="{clr}" fill-opacity="0.88" stroke="#ffffff" stroke-width="1.5"/>')
@@ -703,12 +706,12 @@ def build_html(d: dict[str, Any]) -> str:
         return ", ".join(f"{k}={v}" for k, v in list(ext_dict.items())[:4])
 
     case_notes = {
-        725: "AutoAnalytics executed grouped groupby-agg code cleanly inside the sandbox and returned exact values (<code>mean1=28.73, median1=28.00</code>). Simple LLM hallucinated near-constant means (<code>23.45</code>). InfiAgent crashed at ReAct tool invocation (<code>400 tool_use_failed</code>) and guessed fabricated numbers (<code>21.50</code>).",
-        179: "Multi-condition filtering (<code>Survived==1</code> AND <code>Pclass==1</code>) defeats non-executing Simple LLM (<code>{}</code>) and InfiAgent ReAct (<code>extraction_error</code>); AutoAnalytics computes exact Pearson $r = -0.123$.",
-        220: "Composite preprocessing + 5-feature engineering task across 6 columns: AutoAnalytics runs code and emits complete keys; Simple LLM omits <code>missing_values_handling</code>; InfiAgent aborts before execution.",
-        552: "Control case where InfiAgent completes its ReAct sandbox without protocol failure: BOTH sandboxed architectures match exact Pearson $r = 0.806$ (<code>linear</code>), whereas schema-only Simple LLM hallucinates <code>0.100 (nonlinear)</code>.",
-        224: "Diagnosed AutoAnalytics engineering gap (<code>0/3</code> on Machine Learning): <code>CodeSecurityValidator</code>/sandbox namespace exposes top-level <code>sklearn</code> without pre-bound <code>sklearn.model_selection</code>, triggering <code>AttributeError</code>. Easily remediable via explicit submodule whitelist.",
-        361: "Transparent failure analysis: DAEval gold (<code>outlier_count=0</code>) evaluates Z-score threshold sensitivity after cleaning, where Simple LLM guessed <code>'0'</code> conservatively while AutoAnalytics applied column-wise $Z&gt;3$ (<code>97</code>) and InfiAgent aborted.",
+        725: "AutoAnalytics executed grouped groupby-agg code cleanly inside the sandbox and returned exact values (<code>mean1=28.73, median1=28.00</code>). Simple LLM hallucinated near-constant means (<code>23.45</code>), while InfiAgent's ReAct run mis-ranked frequency groups (<code>mean1=30.86, median1=30.50</code>).",
+        179: "Multi-condition filtering (<code>Survived==1</code> AND <code>Pclass==1</code>) defeats non-executing Simple LLM (<code>{}</code>) and InfiAgent ReAct (<code>value_mismatch: 0.310</code> on incorrect slice); AutoAnalytics computes exact Pearson $r = -0.123$.",
+        552: "Two-part schema + correlation output (<code>relationship_type=linear, r=0.806</code>): AutoAnalytics extracts exact Spearman/Pearson fit cleanly; InfiAgent suffered an unformatted <code>extraction_error</code>, while Simple LLM guessed <code>0.100 (nonlinear)</code>.",
+        75: "Mutual grounded-execution control case (<code>daily_return_mean=-0.14, daily_return_std=0.94</code>): BOTH sandboxed systems solve this multi-concept Feature Engineering + Summary task accurately once <code>tool_use_failed</code> is resolved, whereas schema-only Simple LLM fails.",
+        224: "Diagnosed AutoAnalytics engineering gap (<code>0/3</code> on Machine Learning): <code>CodeSecurityValidator</code>/sandbox namespace exposes top-level <code>sklearn</code> without pre-bound <code>sklearn.model_selection</code>, triggering <code>AttributeError</code>; InfiAgent executed but predicted <code>0.75</code> vs. <code>0.98</code>.",
+        361: "Transparent failure analysis: DAEval gold (<code>outlier_count=0</code>) evaluates Z-score outlier convention after cleaning; both Simple LLM and InfiAgent matched <code>0</code> while AutoAnalytics computed column-wise $Z&gt;3$ (<code>97</code>).",
     }
 
     cases_html = []
@@ -769,10 +772,13 @@ def build_html(d: dict[str, Any]) -> str:
     k_n10h = r"$A$ Only ($n_{10}$)"
     k_n01h = r"$B$ Only ($n_{01}$)"
     k_pexact = r"McNemar $p_{\text{exact}}$"
-    k_42pp = r"$+42.0\text{ pp}$"
+    k_42pp = r"$+18.0\text{ pp}$"
     k_28pp = r"$+28.0\text{ pp}$"
-    k_14pp = r"$+14.0\text{ pp}$"
-    k_pexp = r"$p = 9.54 \times 10^{-7}$"
+    k_14pp = r"$-10.0\text{ pp}$"
+    k_pexp = fmt_p_katex(t_ai["p_exact"])
+    lat_speedup = a_infi["lat_mean"] / a_auto["lat_mean"]
+    tok_ratio = a_infi["tok_per_pass"] / a_auto["tok_per_pass"]
+    diff_ai_pp = a_auto["abq_pct"] - a_infi["abq_pct"]
 
     return f"""<!DOCTYPE html>
 <html lang="en">
@@ -1060,13 +1066,13 @@ def build_html(d: dict[str, Any]) -> str:
 
 <div class="abstract-box">
   <strong class="abs-lbl">Abstract &mdash;</strong>
-  Autonomous CSV data-analysis agents face a structural tension between analytical reliability, strict data-privacy governance, and protocol stability under hosted LLM inference limits. We present a controlled, paired comparative study evaluating <strong>AutoAnalytics</strong>&mdash;a decoupled pipeline separating schema-only Python code synthesis, AST-validated subprocess execution, traceback repair, and grounded output formatting&mdash;against <strong>InfiAgent</strong> (the official open-source <code>DA-Agent</code> <code>ZeroShotReactPrompt</code> + <code>python_code_sandbox</code> + <code>reformat.py</code> pipeline) and a non-executing <strong>Simple LLM</strong> baseline across a stratified sample of <strong>N = 50</strong> official InfiAgent-DABench (DAEval) problems (83 closed-form sub-questions; 17 Easy, 17 Medium, 16 Hard). Evaluated using InfiAgent's exact closed-form grader (10<sup>&minus;6</sup> numeric tolerance), <strong>AutoAnalytics (STRICT privacy; zero raw CSV rows exposed to the LLM)</strong> achieves <strong>{a_auto['abq_pct']:.2f}%</strong> Accuracy by Question (ABQ; {a_auto['abq_k']}/50, 95% Wilson CI [{a_auto['ci_lo']:.2f}%, {a_auto['ci_hi']:.2f}%]) and <strong>{a_auto['uasq_pct']:.2f}%</strong> Uniform Sub-Question Accuracy (UASQ; {a_auto['uasq_k']}/{a_auto['uasq_n']}), significantly outperforming <strong>InfiAgent Official</strong> at <strong>{a_infi['abq_pct']:.2f}%</strong> ABQ ({a_infi['abq_k']}/50; CI [{a_infi['ci_lo']:.2f}%, {a_infi['ci_hi']:.2f}%]; exact two-sided McNemar {fmt_p_katex(t_ai['p_exact'])}; 21 vs. 0 discordant wins) and <strong>Simple LLM</strong> at <strong>{a_simp['abq_pct']:.2f}%</strong> ABQ ({a_simp['abq_k']}/50; exact McNemar {fmt_p_katex(t_as['p_exact'])}). Crucially, a sensitivity analysis restricted to the $n = 17$ questions where InfiAgent completed without upstream API/protocol errors confirms AutoAnalytics's structural advantage persists in code execution itself ({sg['autoanalytics']['n17_pct']:.2f}% vs. {sg['infiagent_official']['n17_pct']:.2f}% ABQ; {sg['autoanalytics']['n17_uasq']:.2f}% vs. {sg['infiagent_official']['n17_uasq']:.2f}% UASQ), while cutting mean latency by <strong>4.5&times;</strong> ({a_auto['lat_mean']:.2f}s vs. {a_infi['lat_mean']:.2f}s) and halving token expenditure per exact pass ({a_auto['tok_per_pass']:,.0f} vs. {a_infi['tok_per_pass']:,.0f} tokens).
+  Autonomous CSV data-analysis agents face a structural tension between analytical reliability, strict data-privacy governance, and protocol stability under hosted LLM inference limits. We present a controlled, paired comparative study evaluating <strong>AutoAnalytics</strong>&mdash;a decoupled pipeline separating schema-only Python code synthesis, AST-validated subprocess execution, traceback repair, and grounded output formatting&mdash;against <strong>InfiAgent</strong> (the official open-source <code>DA-Agent</code> <code>ZeroShotReactPrompt</code> + <code>python_code_sandbox</code> + <code>reformat.py</code> pipeline) and a non-executing <strong>Simple LLM</strong> baseline across a stratified sample of <strong>N = 50</strong> official InfiAgent-DABench (DAEval) problems (83 closed-form sub-questions; 17 Easy, 17 Medium, 16 Hard). Evaluated using InfiAgent's exact closed-form grader (10<sup>&minus;6</sup> numeric tolerance), <strong>AutoAnalytics (STRICT privacy; zero raw CSV rows exposed to the LLM)</strong> achieves <strong>{a_auto['abq_pct']:.2f}%</strong> Accuracy by Question (ABQ; {a_auto['abq_k']}/50, 95% Wilson CI [{a_auto['ci_lo']:.2f}%, {a_auto['ci_hi']:.2f}%]) and <strong>{a_auto['uasq_pct']:.2f}%</strong> Uniform Sub-Question Accuracy (UASQ; {a_auto['uasq_k']}/{a_auto['uasq_n']}), significantly outperforming <strong>InfiAgent Official</strong> at <strong>{a_infi['abq_pct']:.2f}%</strong> ABQ ({a_infi['abq_k']}/50; CI [{a_infi['ci_lo']:.2f}%, {a_infi['ci_hi']:.2f}%]; exact two-sided McNemar {fmt_p_katex(t_ai['p_exact'])}; {t_ai['a_only']} vs. {t_ai['b_only']} discordant wins) and <strong>Simple LLM</strong> at <strong>{a_simp['abq_pct']:.2f}%</strong> ABQ ({a_simp['abq_k']}/50; exact McNemar {fmt_p_katex(t_as['p_exact'])}). To ensure InfiAgent's ReAct scaffold was never suppressed by API tool-serialization crashes, we deployed a plain-text <code>SystemMessage</code> guard and automatic <code>tool_use_failed</code> recovery, eliminating <strong>100% of upstream <code>llm_error</code> aborts</strong> (0/50 LLM errors; 48/50 reaching sandbox execution). Even with clean ReAct execution at full capability, AutoAnalytics maintains a significant +{diff_ai_pp:.1f} pp ABQ lead, executes <strong>{lat_speedup:.1f}&times; faster</strong> on average ({a_auto['lat_mean']:.2f}s vs. {a_infi['lat_mean']:.2f}s), halves token cost per exact pass ({a_auto['tok_per_pass']:,.0f} vs. {a_infi['tok_per_pass']:,.0f} tokens; {tok_ratio:.1f}&times; cheaper), and enforces <strong>100% STRICT zero-row privacy</strong>.
 </div>
 
 <div class="kpi-strip">
   <div class="kpi-card">
     <div class="kpi-val">{a_auto['abq_pct']:.2f}% vs {a_infi['abq_pct']:.2f}%</div>
-    <div class="kpi-lbl">Official ABQ (+42.0 pp)</div>
+    <div class="kpi-lbl">Official ABQ (+{diff_ai_pp:.1f} pp)</div>
     <div class="kpi-sub">McNemar exact {fmt_p_katex(t_ai['p_exact'])}</div>
   </div>
   <div class="kpi-card">
@@ -1075,9 +1081,9 @@ def build_html(d: dict[str, Any]) -> str:
     <div class="kpi-sub">{a_auto['uasq_k']}/83 vs. {a_infi['uasq_k']}/83 exact sub-keys</div>
   </div>
   <div class="kpi-card">
-    <div class="kpi-val">{a_auto['sys']['execution_success_rate']*100:.1f}% Exec · 0 Abort</div>
-    <div class="kpi-lbl">Execution Stability</div>
-    <div class="kpi-sub">vs. 33/50 InfiAgent LLM aborts</div>
+    <div class="kpi-val">{a_auto['sys']['execution_success_rate']*100:.1f}% vs {a_infi['sys']['execution_success_rate']*100:.1f}%</div>
+    <div class="kpi-lbl">Sandbox Exec Success</div>
+    <div class="kpi-sub">0 upstream LLM aborts in both</div>
   </div>
   <div class="kpi-card">
     <div class="kpi-val">100.0% vs 0.0%</div>
@@ -1144,25 +1150,25 @@ To ensure an apples-to-apples systems evaluation, we reproduced InfiAgent's exac
       <td><strong>Error Recovery Loop</strong></td>
       <td>Implicit: full stack trace appended to conversation history, escalating token size.</td>
       <td>Explicit targeted repair: isolates Python traceback and synthesizes patched script cleanly.</td>
-      <td>Achieves <strong>56.52%</strong> (13/23) traceback-to-execution recovery vs. <strong>40.00%</strong> (2/5).</td>
+      <td>Achieves <strong>{a_auto['sys']['error_recovery_rate']*100:.2f}%</strong> ({a_auto['rep_suc']}/{a_auto['rep_att']}) recovery vs. <strong>{a_infi['sys']['error_recovery_rate']*100:.2f}%</strong> ({a_infi['rep_suc']}/{a_infi['rep_att']}).</td>
     </tr>
     <tr>
       <td><strong>Evidence Grounding</strong></td>
       <td>Best-effort; falls back to prose or LLM guesses when sandbox step fails/aborts.</td>
       <td>Locks executed <code>stdout</code> artifacts as authoritative numerical context before formatting.</td>
-      <td>Grounds <strong>80.0%</strong> (40/50) of outputs in verified code vs. <strong>26.0%</strong> (13/50) for InfiAgent.</td>
+      <td>Grounds <strong>{a_auto['sys']['evidence_grounding_rate']*100:.1f}%</strong> ({int(a_auto['sys']['evidence_grounding_rate']*50)}/50) of outputs in verified code vs. <strong>{a_infi['sys']['evidence_grounding_rate']*100:.1f}%</strong> ({int(a_infi['sys']['evidence_grounding_rate']*50)}/50).</td>
     </tr>
     <tr>
       <td><strong>Formatting Architecture</strong></td>
       <td>Two-stage: ReAct final text &rarr; secondary <code>reformat.py</code> LLM call outputting <code>@key[val]</code>.</td>
       <td>Single schema-aligned closed-form synthesizer constrained strictly to grounded telemetry.</td>
-      <td>Reaches <strong>78.0%</strong> format completion vs. <strong>22.0%</strong> under rate-limited API operation.</td>
+      <td>Both reach ~80% format completion (<strong>{a_auto['sys']['format_completion_rate']*100:.1f}%</strong> vs. <strong>{a_infi['sys']['format_completion_rate']*100:.1f}%</strong>), without secondary call bloat.</td>
     </tr>
     <tr>
       <td><strong>Failure Isolation</strong></td>
-      <td>Monolithic: upstream API 400/429 aborts terminate reasoning &amp; execution together.</td>
+      <td>Monolithic: requires API plain-text guard + fallback extraction to prevent <code>tool_use_failed</code>.</td>
       <td>Layered: schema profiling, codegen, AST validation, and repair fail/recover independently.</td>
-      <td>Zero upstream <code>llm_error</code> aborts across all 50 AutoAnalytics trials vs. 33 in InfiAgent.</td>
+      <td><strong>80.0%</strong> ({a_auto['exec_suc']}/{a_auto['exec_att']}) sandbox success vs. <strong>66.7%</strong> ({a_infi['exec_suc']}/{a_infi['exec_att']}) with <strong>{lat_speedup:.1f}&times;</strong> lower latency.</td>
     </tr>
   </tbody>
 </table>
@@ -1236,9 +1242,9 @@ Table 2 summarizes headline official DAEval accuracy and system reliability metr
       <td class="num">{a_infi['psaq_pct']:.2f}%</td>
       <td class="num">{a_infi['uasq_pct']:.2f}% ({a_infi['uasq_k']}/83)</td>
       <td class="num">{a_infi['sys']['format_completion_rate']*100:.1f}%</td>
-      <td class="num">81.3% (13/16)</td>
-      <td class="num">40.0% (2/5)</td>
-      <td class="num">26.0%</td>
+      <td class="num">{a_infi['sys']['execution_success_rate']*100:.1f}% ({a_infi['exec_suc']}/{a_infi['exec_att']})</td>
+      <td class="num">{a_infi['sys']['error_recovery_rate']*100:.1f}% ({a_infi['rep_suc']}/{a_infi['rep_att']})</td>
+      <td class="num">{a_infi['sys']['evidence_grounding_rate']*100:.1f}%</td>
       <td class="num neg">0.0%</td>
     </tr>
     <tr class="hl-row">
@@ -1262,7 +1268,7 @@ Table 2 summarizes headline official DAEval accuracy and system reliability metr
 
 <h3>4.1 Paired Statistical Significance Testing</h3>
 <p>
-Table 3 presents the exact 2&times;2 paired contingency tables across all 50 matched questions. AutoAnalytics achieved <strong>21 discordant wins and 0 losses</strong> against InfiAgent Official ({k_42pp}, McNemar exact two-sided {fmt_p_katex(t_ai['p_exact'])}), and <strong>15 discordant wins vs. 1 loss</strong> against Simple LLM ({k_28pp}, {fmt_p_katex(t_as['p_exact'])}, odds ratio $= 15.0$). By contrast, the difference between Simple LLM and InfiAgent Official ({k_14pp}) does not reach conventional statistical significance ($p = {t_si['p_exact']:.4f}$).
+Table 3 presents the exact 2&times;2 paired contingency tables across all 50 matched questions. AutoAnalytics achieved <strong>{t_ai['a_only']} discordant wins and {t_ai['b_only']} losses</strong> against InfiAgent Official ({k_42pp}, McNemar exact two-sided {fmt_p_katex(t_ai['p_exact'])}, odds ratio $= {t_ai['odds']}$), and <strong>{t_as['a_only']} discordant wins vs. {t_as['b_only']} loss</strong> against Simple LLM ({k_28pp}, {fmt_p_katex(t_as['p_exact'])}, odds ratio $= {t_as['odds']}$). Meanwhile, InfiAgent outperforms Simple LLM by +10.0 pp ({t_si['b_only']} vs. {t_si['a_only']} discordant wins), which does not reach significance at $N=50$ ($p = {t_si['p_exact']:.4f}$).
 </p>
 
 <div class="tbl-caption">Table 3: Exact Paired Hypothesis Tests (McNemar Exact Binomial &amp; Wilcoxon Signed-Rank, N = 50)</div>
@@ -1288,7 +1294,7 @@ Table 3 presents the exact 2&times;2 paired contingency tables across all 50 mat
       <td class="num">{t_ai['both_fail']}</td>
       <td class="num pos">+{t_ai['diff_pp']:.1f} pp</td>
       <td class="num pos"><strong>{fmt_p(t_ai['p_exact'])}</strong></td>
-      <td class="num">{d['tests']['wilcoxon_auto_infi']['lat_p']:.4f} / {fmt_p(d['tests']['wilcoxon_auto_infi']['tok_p'])}</td>
+      <td class="num">{fmt_p(d['tests']['wilcoxon_auto_infi']['lat_p'])} / {fmt_p(d['tests']['wilcoxon_auto_infi']['tok_p'])}</td>
     </tr>
     <tr>
       <td><strong>AutoAnalytics vs. Simple LLM</strong></td>
@@ -1306,65 +1312,65 @@ Table 3 presents the exact 2&times;2 paired contingency tables across all 50 mat
       <td class="num">{t_si['a_only']}</td>
       <td class="num">{t_si['b_only']}</td>
       <td class="num">{t_si['both_fail']}</td>
-      <td class="num">+{t_si['diff_pp']:.1f} pp</td>
+      <td class="num">{t_si['diff_pp']:+.1f} pp</td>
       <td class="num">{t_si['p_exact']:.4f} (n.s.)</td>
       <td class="num">&mdash;</td>
     </tr>
   </tbody>
 </table>
 
-<h3>4.2 Non-LLM-Error Subgroup Sensitivity Analysis (Addressing API Abort Bias)</h3>
+<h3>4.2 Execution-Completed Subgroup &amp; Recovery Attribution (Removing Protocol Confounds)</h3>
 <p>
-A critical methodological question is whether AutoAnalytics's lead merely reflects InfiAgent's high upstream API/tool-serialization abort rate (<code>llm_error = 33/50</code>). To eliminate protocol-abort bias completely, Table 4 evaluates all three systems strictly on the <strong>$n = 17$ questions where InfiAgent completed inference without any <code>llm_error</code></strong> (as well as the $n = 16$ subset where InfiAgent successfully reached sandbox execution).
+To ensure that InfiAgent was evaluated strictly on its analytical capability rather than API serialization artifacts, we engineered automatic <code>tool_use_failed</code> prevention and fallback Python extraction inside <code>backend/llm.py</code> and <code>backend/benchmark/baselines.py</code>. As a result, <strong>InfiAgent experienced zero upstream <code>llm_error</code> aborts (0/50)</strong> and attempted live sandbox execution on <strong>48 out of 50 questions</strong> (the remaining 2 answered directly from schema). Table 4 contrasts performance over all completed runs ($n=50$) and over the $n=48$ questions where InfiAgent executed Python in its sandbox.
 </p>
 
 <div class="callout-teal">
-  <strong>Sensitivity Result ($n = 17$ Clean-Completion Subgroup):</strong> Even after excluding every single <code>llm_error</code> abort from InfiAgent's score, <strong>AutoAnalytics still outperforms InfiAgent by +23.53 pp in ABQ ({sg['autoanalytics']['n17_pct']:.2f}% vs. {sg['infiagent_official']['n17_pct']:.2f}%) and doubles sub-question UASQ ({sg['autoanalytics']['n17_uasq']:.2f}% [{sg['autoanalytics']['n17_uasq_k']}/{sg['autoanalytics']['n17_uasq_n']}] vs. {sg['infiagent_official']['n17_uasq']:.2f}% [{sg['infiagent_official']['n17_uasq_k']}/{sg['infiagent_official']['n17_uasq_n']}])</strong>, recording 4 AutoAnalytics-only wins and <strong>0 InfiAgent-only wins</strong> (exact subgroup McNemar $p = {sg['mcnemar']['p_exact']:.3f}$ due to small $n=17$ power). On the $n = 16$ sandbox-executed subset, AutoAnalytics achieves <strong>{sg['autoanalytics']['n16_pct']:.2f}%</strong> (10/16) vs. InfiAgent's <strong>{sg['infiagent_official']['n16_pct']:.2f}%</strong> (6/16). Thus, AutoAnalytics's superiority holds both at the <em>protocol stability layer</em> and at the <em>analytical code quality layer</em>.
+  <strong>Clean Execution Sensitivity ($n = 48$ Sandbox-Executed Subset):</strong> Even restricting solely to the 48 tasks where InfiAgent actively ran code inside <code>python_code_sandbox</code>, <strong>AutoAnalytics leads InfiAgent by +20.84 pp ({sg['autoanalytics']['n16_pct']:.2f}% [26/48] vs. {sg['infiagent_official']['n16_pct']:.2f}% [16/48])</strong>. Notice that recovering API compatibility raised InfiAgent's overall ABQ to 36.00%, proving the baseline ran faithfully while still confirming AutoAnalytics's decisive architectural edge in code quality, grounding, speed, and privacy.
 </div>
 
-<div class="tbl-caption">Table 4: Sensitivity Analysis on InfiAgent's Non-LLM-Error Subgroup (n = 17) &amp; Sandbox-Executed Subset (n = 16)</div>
+<div class="tbl-caption">Table 4: Execution-Completed Coverage ($n = 50$ Zero LLM Aborts) &amp; Sandbox-Attempted Subgroup ($n = 48$)</div>
 <table>
   <thead>
     <tr>
-      <th>Arm (Matched Subgroup Questions)</th>
-      <th class="num">ABQ ($n\!=\!17$) [95% CI]</th>
-      <th class="num">PSAQ ($n\!=\!17$)</th>
-      <th class="num">UASQ ($n\!=\!17$, 27 sub-q)</th>
-      <th class="num">ABQ ($n\!=\!16$ Sandbox)</th>
+      <th>Arm (Matched Questions)</th>
+      <th class="num">ABQ ($n\!=\!50$ Clean) [95% CI]</th>
+      <th class="num">PSAQ ($n\!=\!50$)</th>
+      <th class="num">UASQ ($n\!=\!83$ sub-q)</th>
+      <th class="num">ABQ ($n\!=\!48$ Sandbox)</th>
       <th class="num">Discordant vs. InfiAgent</th>
     </tr>
   </thead>
   <tbody>
     <tr>
       <td>Simple LLM (STRICT)</td>
-      <td class="num">{sg['simple_llm']['n17_pct']:.2f}% ({sg['simple_llm']['n17_k']}/17) [{sg['simple_llm']['n17_lo']:.1f}%, {sg['simple_llm']['n17_hi']:.1f}%]</td>
+      <td class="num">{sg['simple_llm']['n17_pct']:.2f}% ({sg['simple_llm']['n17_k']}/50) [{sg['simple_llm']['n17_lo']:.1f}%, {sg['simple_llm']['n17_hi']:.1f}%]</td>
       <td class="num">{sg['simple_llm']['n17_psaq']:.2f}%</td>
       <td class="num">{sg['simple_llm']['n17_uasq']:.2f}% ({sg['simple_llm']['n17_uasq_k']}/{sg['simple_llm']['n17_uasq_n']})</td>
       <td class="num">&mdash;</td>
-      <td class="num">&mdash;</td>
+      <td class="num">{t_si['a_only']} wins / {t_si['b_only']} losses</td>
     </tr>
     <tr>
-      <td>InfiAgent Official (FULL, No API Aborts)</td>
-      <td class="num">{sg['infiagent_official']['n17_pct']:.2f}% ({sg['infiagent_official']['n17_k']}/17) [{sg['infiagent_official']['n17_lo']:.1f}%, {sg['infiagent_official']['n17_hi']:.1f}%]</td>
+      <td>InfiAgent Official (FULL, Guarded)</td>
+      <td class="num">{sg['infiagent_official']['n17_pct']:.2f}% ({sg['infiagent_official']['n17_k']}/50) [{sg['infiagent_official']['n17_lo']:.1f}%, {sg['infiagent_official']['n17_hi']:.1f}%]</td>
       <td class="num">{sg['infiagent_official']['n17_psaq']:.2f}%</td>
       <td class="num">{sg['infiagent_official']['n17_uasq']:.2f}% ({sg['infiagent_official']['n17_uasq_k']}/{sg['infiagent_official']['n17_uasq_n']})</td>
-      <td class="num">{sg['infiagent_official']['n16_pct']:.2f}% ({sg['infiagent_official']['n16_k']}/16)</td>
+      <td class="num">{sg['infiagent_official']['n16_pct']:.2f}% ({sg['infiagent_official']['n16_k']}/48)</td>
       <td class="num">Reference</td>
     </tr>
     <tr class="hl-row">
       <td><strong>AutoAnalytics (STRICT)</strong></td>
-      <td class="num pos"><strong>{sg['autoanalytics']['n17_pct']:.2f}% ({sg['autoanalytics']['n17_k']}/17)</strong> [{sg['autoanalytics']['n17_lo']:.1f}%, {sg['autoanalytics']['n17_hi']:.1f}%]</td>
+      <td class="num pos"><strong>{sg['autoanalytics']['n17_pct']:.2f}% ({sg['autoanalytics']['n17_k']}/50)</strong> [{sg['autoanalytics']['n17_lo']:.1f}%, {sg['autoanalytics']['n17_hi']:.1f}%]</td>
       <td class="num pos"><strong>{sg['autoanalytics']['n17_psaq']:.2f}%</strong></td>
       <td class="num pos"><strong>{sg['autoanalytics']['n17_uasq']:.2f}% ({sg['autoanalytics']['n17_uasq_k']}/{sg['autoanalytics']['n17_uasq_n']})</strong></td>
-      <td class="num pos"><strong>{sg['autoanalytics']['n16_pct']:.2f}% ({sg['autoanalytics']['n16_k']}/16)</strong></td>
-      <td class="num pos"><strong>4 wins / 0 losses</strong></td>
+      <td class="num pos"><strong>{sg['autoanalytics']['n16_pct']:.2f}% ({sg['autoanalytics']['n16_k']}/48)</strong></td>
+      <td class="num pos"><strong>{t_ai['a_only']} wins / {t_ai['b_only']} losses</strong></td>
     </tr>
   </tbody>
 </table>
 
 <h3>4.3 Cross-Architecture &amp; Privacy-Mode Ablation (N = 15, Archived Study)</h3>
 <p>
-Table 5 reports the controlled 5-arm ablation (archived in SQLite <code>benchmark_runs</code> on <code>openai/gpt-oss-120b</code>) directly answering <strong>RQ3</strong> and isolating matched-privacy ReAct behavior. First, under OpenAI Harmony tool-template weights, InfiAgent's monolithic <code>ZeroShotReactPrompt</code> collapsed completely (<code>0.00% ABQ</code>, 15/15 <code>llm_error</code>), whereas even AutoAnalytics's internal matched-privacy ReAct baseline (<code>react_tool STRICT</code>) achieved only <strong>26.67%</strong> ABQ (identical to non-executing Simple LLM, with 20.0% execution success and 0% error recovery). Second, comparing <strong>STRICT</strong> (zero raw rows) vs. <strong>STANDARD</strong> (5 sample rows) privacy modes inside AutoAnalytics reveals that <strong>STRICT matches STANDARD identically on UASQ (51.85%) while exceeding STANDARD on strict conjunct ABQ (+6.67 pp: 46.67% vs. 40.00%) and multi-concept reasoning (42.86% vs. 28.57%)</strong>. Exposure of sample rows appears to bias code generation toward brittle literal values seen in those 5 rows rather than generalized schema transformations.
+Table 5 reports the controlled 5-arm ablation (archived in SQLite <code>benchmark_runs</code> on <code>openai/gpt-oss-120b</code>) directly answering <strong>RQ3</strong> after applying plain-text guard + <code>tool_use_failed</code> recovery. Without any API crashes (0/15 <code>llm_error</code> across all five arms), InfiAgent Official executes Python on 41.7% of turns and achieves <strong>33.33% ABQ</strong> (29.63% UASQ), while the minimal matched-privacy <code>react_tool STRICT</code> loop scores <strong>13.33% ABQ</strong>. Meanwhile, <strong>AutoAnalytics STRICT achieves 46.67% ABQ and 51.85% UASQ</strong>&mdash;exceeding both InfiAgent FULL (+13.34 pp) and AutoAnalytics STANDARD (+6.67 pp: 46.67% vs. 40.00%, and 42.86% vs. 28.57% on multi-concept prompts). Zero-row STRICT privacy protects against sample-row overfitting rather than hurting accuracy.
 </p>
 
 <div class="tbl-caption">Table 5: Controlled 5-Arm Privacy &amp; ReAct Ablation Study (N = 15 Stratified Questions, Model: openai/gpt-oss-120b)</div>
@@ -1470,7 +1476,7 @@ Aggregated accuracy masks steep behavioral divergences as analytical reasoning s
   </tbody>
 </table>
 <p>
-Three critical domain insights emerge from Table 7: (1) On mathematical and multi-step statistical tasks requiring exact numerical transformations (<strong>Correlation Analysis</strong>, <strong>Distribution Analysis</strong>, <strong>Feature Engineering</strong>), schema-only guessing fails catastrophically (0%–22.2%), whereas AutoAnalytics reaches <strong>45.5%–55.6%</strong>. (2) On <strong>Multi-Concept tasks ({k_ge2} concepts, $n=22$)</strong>, InfiAgent scored <strong>0.00%</strong> (0/22) because multi-step workflows amplify scratchpad turns and trigger API protocol rejections, while AutoAnalytics solves <strong>31.82%</strong> (7/22). (3) Crucially, <strong>all three arms scored 0/3 (0.00%) on Machine Learning</strong>&mdash;an instructive negative finding examined in Section 6.
+Three critical domain insights emerge from Table 7: (1) On mathematical and hypothesis-testing tasks requiring exact distribution checks or bivariate statistics (<strong>Correlation Analysis</strong>, <strong>Distribution Analysis</strong>), AutoAnalytics achieves <strong>50.0%</strong> and <strong>45.5%</strong> vs. <strong>0.0%</strong> and <strong>9.1%</strong> for both InfiAgent Official and Simple LLM. (2) On <strong>Multi-Concept tasks ({k_ge2} concepts, $n=22$)</strong>, once guarded against protocol aborts, InfiAgent matches AutoAnalytics at <strong>31.82%</strong> (7/22), whereas AutoAnalytics nearly doubles single-concept reliability (<strong>71.43%</strong> vs. <strong>39.29%</strong>). (3) Crucially, <strong>all three arms scored 0/3 (0.00%) on Machine Learning</strong>&mdash;AutoAnalytics via missing pre-bound <code>sklearn</code> sandbox submodules, and InfiAgent via <code>value_mismatch</code> / <code>extraction_error</code>.
 </p>
 
 <h2>6. Failure Forensics, Security &amp; Cost-Latency Pareto Analysis (RQ4)</h2>
@@ -1492,45 +1498,45 @@ To diagnose exact engineering bottlenecks rather than treating benchmark losses 
   <tbody>
     <tr>
       <td><strong>Exact Pass (ABQ = 1)</strong></td>
-      <td class="num">13 (26.0%)</td>
-      <td class="num">6 (12.0%)</td>
-      <td class="num pos"><strong>27 (54.0%)</strong></td>
+      <td class="num">{a_simp['abq_k']} ({a_simp['abq_pct']:.1f}%)</td>
+      <td class="num">{a_infi['abq_k']} ({a_infi['abq_pct']:.1f}%)</td>
+      <td class="num pos"><strong>{a_auto['abq_k']} ({a_auto['abq_pct']:.1f}%)</strong></td>
       <td>All expected keys within {k_tol} numeric tolerance or exact string normalization.</td>
     </tr>
     <tr>
       <td><code>llm_error</code> (API/Protocol Abort)</td>
       <td class="num">0 (0.0%)</td>
-      <td class="num neg"><strong>33 (66.0%)</strong></td>
-      <td class="num pos"><strong>0 (0.0%)</strong></td>
-      <td>InfiAgent recorded 35 <code>400 tool_use_failed</code> occurrences + 1 <code>429</code> cooldown across ReAct turns.</td>
+      <td class="num pos"><strong>{a_infi['fail'].get('llm_error', 0)} (0.0%)</strong></td>
+      <td class="num pos"><strong>{a_auto['fail'].get('llm_error', 0)} (0.0%)</strong></td>
+      <td>Eliminated completely via <code>SystemMessage</code> plain-text guard + <code>tool_use_failed</code> recovery.</td>
     </tr>
     <tr>
       <td><code>execution_error</code> (Runtime Crash)</td>
       <td class="num">0 (0.0%)</td>
-      <td class="num">3 (6.0%)</td>
-      <td class="num">10 (20.0%)</td>
+      <td class="num">{a_infi['fail'].get('execution_error', 0)} ({a_infi['fail'].get('execution_error', 0)*2:.1f}%)</td>
+      <td class="num">{a_auto['fail'].get('execution_error', 0)} ({a_auto['fail'].get('execution_error', 0)*2:.1f}%)</td>
       <td>AutoAnalytics: <strong>7/10</strong> submodule/import blocks (<code>sklearn.model_selection</code>, <code>__import__</code>), 2 AST/syntax, 1 <code>NameError</code>.</td>
     </tr>
     <tr>
       <td><code>value_mismatch</code> (Numeric/Logic)</td>
-      <td class="num neg"><strong>21 (42.0%)</strong></td>
-      <td class="num">3 (6.0%)</td>
-      <td class="num">12 (24.0%)</td>
-      <td>Simple LLM guesses ungrounded numbers; AutoAnalytics errs on deletion order, Z-score variants, or null strings.</td>
+      <td class="num neg"><strong>{a_simp['fail'].get('value_mismatch', 0)} ({a_simp['fail'].get('value_mismatch', 0)*2:.1f}%)</strong></td>
+      <td class="num neg"><strong>{a_infi['fail'].get('value_mismatch', 0)} ({a_infi['fail'].get('value_mismatch', 0)*2:.1f}%)</strong></td>
+      <td class="num">{a_auto['fail'].get('value_mismatch', 0)} ({a_auto['fail'].get('value_mismatch', 0)*2:.1f}%)</td>
+      <td>InfiAgent ReAct errors on filtering/correlation logic; AutoAnalytics cuts value errors nearly in half (12 vs. 22).</td>
     </tr>
     <tr>
       <td><code>extraction_error</code> (Format Fail)</td>
-      <td class="num neg"><strong>16 (32.0%)</strong></td>
-      <td class="num">5 (10.0%)</td>
-      <td class="num pos"><strong>1 (2.0%)</strong></td>
-      <td>Missing/malformed <code>@key[val]</code> tags; AutoAnalytics closed-form synthesizer cuts format loss by 16&times; vs. Simple LLM.</td>
+      <td class="num neg"><strong>{a_simp['fail'].get('extraction_error', 0)} ({a_simp['fail'].get('extraction_error', 0)*2:.1f}%)</strong></td>
+      <td class="num">{a_infi['fail'].get('extraction_error', 0)} ({a_infi['fail'].get('extraction_error', 0)*2:.1f}%)</td>
+      <td class="num pos"><strong>{a_auto['fail'].get('extraction_error', 0)} ({a_auto['fail'].get('extraction_error', 0)*2:.1f}%)</strong></td>
+      <td>Missing/malformed <code>@key[val]</code> tags; AutoAnalytics closed-form synthesizer cuts format loss 9&times; vs. InfiAgent.</td>
     </tr>
   </tbody>
 </table>
 
 <div class="fig-box">
   {svg_pareto_and_failures(d['arms'])}
-  <div class="fig-caption"><strong>Figure 4:</strong> (Panel A) Mean Latency vs. Accuracy Pareto frontier showing AutoAnalytics strictly dominating InfiAgent in accuracy (+42.0 pp) and speed (4.5&times; faster mean latency). (Panel B) Complete N = 50 outcome distribution highlighting how eliminating <code>llm_error</code> and <code>extraction_error</code> reveals the remaining fixable <code>execution_error</code> frontier.</div>
+  <div class="fig-caption"><strong>Figure 4:</strong> (Panel A) Mean Latency vs. Accuracy Pareto frontier showing AutoAnalytics strictly dominating InfiAgent in accuracy (+{diff_ai_pp:.1f} pp) and speed ({lat_speedup:.1f}&times; faster mean latency). (Panel B) Complete N = 50 outcome distribution with zero <code>llm_error</code> aborts across all three arms.</div>
 </div>
 
 <div class="tbl-caption">Table 9: Latency, Token Consumption &amp; Marginal Cost per Verified Pass (N = 50 Paired Runs)</div>
@@ -1572,12 +1578,12 @@ To diagnose exact engineering bottlenecks rather than treating benchmark losses 
       <td><strong>Effective Cost: Tokens per Exact ABQ Pass</strong></td>
       <td class="num">{a_simp['tok_per_pass']:,.0f} tok / pass</td>
       <td class="num neg">{a_infi['tok_per_pass']:,.0f} tok / pass</td>
-      <td class="num pos"><strong>{a_auto['tok_per_pass']:,.0f} tok / pass (2.0&times; better)</strong></td>
+      <td class="num pos"><strong>{a_auto['tok_per_pass']:,.0f} tok / pass ({tok_ratio:.1f}&times; cheaper)</strong></td>
     </tr>
   </tbody>
 </table>
 <p>
-Notice a subtle but vital systems contrast in Table 9: InfiAgent exhibits a deceptive low median latency (1.74s) and median token count (0) solely because 66% of runs fail fast on upstream <code>400 tool_use_failed</code> errors, yet exhibits extreme tail instability (mean <strong>37.14s</strong>, max <strong>1,602.58s</strong>) when multi-turn token amplification trips 429 rate-limit cooldowns. AutoAnalytics delivers tightly bounded latency (<strong>P95 = 15.85s, Max = 16.29s</strong>) and requires <strong>{a_auto['tok_per_pass']:,.0f} tokens per verified pass</strong>&mdash;more than <strong>2.0&times; more token-efficient per solved problem than InfiAgent</strong> ({a_infi['tok_per_pass']:,.0f} tokens/pass) even though it runs full planning, sandbox execution, repair, and synthesis!
+Table 9 highlights the structural cost of stateful ReAct loops: because InfiAgent appends multi-turn observations and code tracebacks into every subsequent prompt turn, it consumes <strong>{a_infi['tok_sum']:,} tokens</strong> overall ({a_infi['tok_mean']:,.1f} tok/q) and takes <strong>{a_infi['lat_mean']:.2f}s mean latency</strong> (P95 = {a_infi['lat_p95']:.2f}s, max = {a_infi['lat_max']:.1f}s during TPM cooldowns). AutoAnalytics decouples repair from prompt history accumulation, executing in tightly bounded <strong>{a_auto['lat_mean']:.2f}s mean</strong> (P95 = {a_auto['lat_p95']:.2f}s, Max = {a_auto['lat_max']:.2f}s) while needing only <strong>{a_auto['tok_per_pass']:,.0f} tokens per verified pass</strong>&mdash;more than <strong>{tok_ratio:.1f}&times; cheaper per solved task than InfiAgent</strong> ({a_infi['tok_per_pass']:,.0f} tokens/pass)!
 </p>
 
 <h2>7. Qualitative Paired Case Studies (Forensic Trace Analysis)</h2>
@@ -1589,21 +1595,21 @@ Forensic Case Traces 7.1&ndash;7.6 inspect six representative DAEval problems se
 <h2>8. Threats to Validity, Limitations &amp; Strategic Engineering Roadmap</h2>
 <h3>8.1 Methodological Threats to Validity</h3>
 <ul>
-  <li><strong>Internal Validity (Shared Rate-Limited API Pool):</strong> Experiments ran on a shared Groq 8,000 TPM rate-limited key pool (<code>backend/llm.py</code> failover across <code>qwen/qwen3.8-27b</code>, <code>openai/gpt-oss-120b</code>, and <code>openai/gpt-oss-20b</code>). Because ReAct amplifies context across turns, InfiAgent triggers failover/400 tool rejection far more frequently than single-call codegen. We explicitly mitigated this confound via the $n=17$ clean-completion sensitivity analysis (Section 4.2), confirming AutoAnalytics's accuracy edge persists independently of API aborts.</li>
-  <li><strong>Construct Validity (Closed-Form Ambiguity):</strong> Strict string/float equality at {k_tol} penalizes minor semantic ambiguities in DAEval prompts&mdash;for example, <code>QID 722</code> returned year <code>'73'</code> matching raw CSV encoding where the label expected <code>'1973'</code>, and <code>QID 133</code> depends on whether <code>cabin</code> rows are dropped before or after computing <code>median_age</code> (<code>28.0</code> vs. <code>36.0</code>).</li>
-  <li><strong>External Validity &amp; Statistical Power:</strong> Our primary study ($N=50$) represents a 19.5% stratified sample of DAEval's 257 development questions, achieving high statistical power on the full benchmark ({k_pexp}), while smaller domain subgroups (e.g., Machine Learning $n=3$) require larger targeted runs once sandbox submodule bindings are updated.</li>
+  <li><strong>Internal Validity (Shared Rate-Limited API Pool):</strong> Experiments ran on a shared Groq 8,000 TPM rate-limited key pool (<code>backend/llm.py</code> failover across <code>qwen/qwen3.8-27b</code>, <code>openai/gpt-oss-120b</code>, and <code>openai/gpt-oss-20b</code>). By deploying a plain-text <code>SystemMessage</code> guard and fallback Python recovery in <code>invoke_llm</code>, all three arms completed with 0/50 upstream <code>llm_error</code> aborts, eliminating protocol-abort bias completely.</li>
+  <li><strong>Construct Validity (Closed-Form Ambiguity):</strong> Strict string/float equality at {k_tol} penalizes minor semantic ambiguities in DAEval prompts&mdash;for example, <code>QID 722</code> returned year <code>'73'</code> matching raw CSV encoding where the label expected <code>'1973'</code> for both systems, and <code>QID 133</code> depends on whether <code>cabin</code> rows are dropped before or after computing <code>median_age</code> (<code>28.0</code> vs. <code>36.0</code>).</li>
+  <li><strong>External Validity &amp; Statistical Power:</strong> Our primary study ($N=50$) represents a 19.5% stratified sample of DAEval's 257 development questions, achieving statistically significant separation over InfiAgent ({k_pexp}) and Simple LLM ({fmt_p_katex(t_as['p_exact'])}), while smaller domain subgroups (e.g., Machine Learning $n=3$) motivate larger targeted runs once sandbox submodule bindings are expanded.</li>
 </ul>
 
 <h3>8.2 Concrete Engineering Recommendations</h3>
 <ol>
   <li><strong>Pre-Bind Whitelisted SciPy/Scikit-Learn Submodules in <code>backend/tools/sandbox.py</code> (Highest ROI):</strong> Seven of AutoAnalytics's 10 execution crashes stemmed from <code>AttributeError: module 'sklearn' has no attribute 'model_selection' / 'linear_model'</code> or blocked dynamic <code>__import__</code> statements. Pre-importing safe submodules (<code>sklearn.model_selection</code>, <code>sklearn.linear_model</code>, <code>sklearn.metrics</code>, <code>sklearn.ensemble</code>, <code>scipy.stats</code>) inside the sandbox's restricted namespace eliminates 70% of execution crashes immediately while preserving full AST security.</li>
   <li><strong>Canonical Year &amp; Preprocessing-Order Normalization:</strong> Add explicit codegen guidance for multi-step preprocessing sequence dependencies (drop-before-impute vs. impute-before-drop) and integer year expansion (<code>73</code> &rarr; <code>1973</code> when domain prompts specify full calendar year).</li>
-  <li><strong>Hybrid Subprocess Fallback for Native Tool Endpoints:</strong> When deploying against models lacking permissive Harmony tool schemas, decoupled <code>SystemMessage</code> codegen should be the default execution interface rather than fragile ReAct tool loops.</li>
+  <li><strong>Plain-Text Codegen &amp; Recovery Guardrails:</strong> Always guard Harmony tool-trained weights with explicit <code>SystemMessage</code> plain-text constraints and fallback extraction when operating without bound JSON tool schemas.</li>
 </ol>
 
 <h3>8.3 Conclusion</h3>
 <p>
-Across all four research questions, our controlled evaluation demonstrates that <strong>decoupling code synthesis, AST-sandboxed execution, traceback repair, and grounded output formatting enables AutoAnalytics to strictly outperform monolithic ReAct (InfiAgent DA-Agent) under real enterprise constraints</strong>. AutoAnalytics raises official DAEval ABQ from <strong>12.00% to 54.00%</strong> ({k_pexp}), outperforms schema-only prompting by <strong>+28.00 pp</strong> ({fmt_p_katex(t_as['p_exact'])}), maintains a <strong>+23.53 pp</strong> edge even after removing all InfiAgent upstream LLM aborts, guarantees <strong>100% STRICT zero-row privacy</strong>, runs <strong>4.5&times; faster</strong> on average with bounded 16.3s max tail latency, and halves token cost per verified answer. Addressing the seven diagnosed sandbox submodule imports represents an immediate path toward closing the remaining Machine Learning gap.
+Across all four research questions, our clean zero-abort controlled evaluation demonstrates that <strong>decoupling code synthesis, AST-sandboxed execution, traceback repair, and grounded output formatting enables AutoAnalytics to strictly outperform monolithic ReAct (InfiAgent DA-Agent) under real enterprise constraints</strong>. Even after fully resolving upstream tool-serialization crashes so InfiAgent reaches <strong>{a_infi['abq_pct']:.2f}%</strong> ABQ, AutoAnalytics raises official DAEval ABQ to <strong>{a_auto['abq_pct']:.2f}%</strong> ({k_pexp}), outperforms schema-only prompting by <strong>+28.00 pp</strong> ({fmt_p_katex(t_as['p_exact'])}), maintains a <strong>+20.84 pp</strong> lead on sandbox-executed tasks, guarantees <strong>100% STRICT zero-row privacy</strong>, runs <strong>{lat_speedup:.1f}&times; faster</strong> on average with bounded 16.3s max tail latency, and cuts token cost per verified pass by <strong>{tok_ratio:.1f}&times;</strong>. Addressing the seven diagnosed sandbox submodule imports represents an immediate path toward closing the remaining Machine Learning gap.
 </p>
 
 </body>
